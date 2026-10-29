@@ -382,6 +382,42 @@ def _build_stuck_job_config(settings: Settings) -> Any:
     )
 
 
+def start_worker_metrics_server(settings: Settings) -> int | None:
+    """Expose this worker process's Prometheus registry on an HTTP endpoint.
+
+    Worker processes record event counters/histograms (worker_events_total,
+    job_duration_seconds, queue_jobs_*, llm_requests_total, ... ) in their
+    own prometheus_client registry. The API's /metrics surface cannot see
+    them, so Prometheus scrapes each worker directly (compose: worker-1:9100,
+    worker-2:9100 via the ``aegisforge-workers`` scrape job).
+
+    Gauges that reflect global Redis state (active_workers, active_claims,
+    queue_depth) are additionally refreshed by the API on its own /metrics
+    scrape (refresh_worker_queue_gauges); both surfaces are consistent
+    because they read the same authoritative Redis state.
+
+    Returns the bound port, or None when the endpoint is disabled
+    (worker_metrics_port == 0) or cannot start. Observability must never
+    break execution: failures are logged, never raised.
+    """
+    port = max(0, settings.worker_metrics_port)
+    if port == 0:
+        logger.info("Worker metrics endpoint disabled (WORKER_METRICS_PORT=0)")
+        return None
+    try:
+        from prometheus_client import start_http_server
+
+        server, _thread = start_http_server(port, addr="0.0.0.0")
+        bound_port = int(server.server_address[1])
+        logger.info("Worker metrics endpoint listening on 0.0.0.0:%d", bound_port)
+        return bound_port
+    except Exception as exc:
+        logger.warning(
+            "Could not start worker metrics endpoint on port %d: %s", port, exc
+        )
+        return None
+
+
 def run_worker(settings: Settings | None = None) -> None:
     """Main worker loop.
 
@@ -403,6 +439,10 @@ def run_worker(settings: Settings | None = None) -> None:
     logger.info("Starting AegisForge worker [%s]...", worker_id)
     # Phase 6G: never log raw Redis URLs — they may embed credentials.
     logger.info("Redis URL: %s", _sanitize_redis_url(settings.redis_url))
+
+    # P2 hardening: expose this worker's Prometheus registry so the
+    # aegisforge-workers scrape job sees worker-process counters.
+    start_worker_metrics_server(settings)
 
     # F7: Create queue — fail clearly if Redis is unavailable in production
     is_production = settings.environment not in ("development", "test", "")

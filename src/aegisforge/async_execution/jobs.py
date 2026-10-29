@@ -282,7 +282,16 @@ class RedisJobQueue(JobQueue):
                 )
                 if not raw:
                     return None
+                # Phase 6G: a job returned by the atomic script is ALWAYS
+                # claimed in the same operation (pop + claim are one Lua
+                # round-trip), so the claim counter must move here too.
+                # Without this, queue_jobs_claimed_total stayed permanently
+                # 0 on the production path because claim_job() — the only
+                # former increment site — is never called after a successful
+                # atomic dequeue (only worker_events_total{status="claimed"}
+                # moved, leaving the Grafana claim-rate panel dead).
                 record_job_dequeued()
+                record_job_claimed()
                 return ExecutionJob.model_validate_json(raw)
             # Fallback: plain RPOP (scripts unavailable, or caller without a
             # worker identity).  Pre-6G semantics: caller must claim_job().

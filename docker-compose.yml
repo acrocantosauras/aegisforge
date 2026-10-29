@@ -85,6 +85,10 @@ services:
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-deterministic}
       EMBEDDING_DIMENSION: "384"
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      # P2 hardening: each worker exposes its Prometheus registry on this
+      # port for the aegisforge-workers scrape job (internal network only,
+      # never published to the host). Set to 0 to disable.
+      WORKER_METRICS_PORT: ${WORKER_METRICS_PORT:-9100}
     depends_on:
       postgres:
         condition: service_healthy
@@ -116,6 +120,10 @@ services:
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-deterministic}
       EMBEDDING_DIMENSION: "384"
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      # P2 hardening: each worker exposes its Prometheus registry on this
+      # port for the aegisforge-workers scrape job (internal network only,
+      # never published to the host). Set to 0 to disable.
+      WORKER_METRICS_PORT: ${WORKER_METRICS_PORT:-9100}
     depends_on:
       postgres:
         condition: service_healthy

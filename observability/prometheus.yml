@@ -15,3 +15,14 @@ scrape_configs:
       - targets: ["api:8000"]
     metrics_path: "/metrics"
     scrape_interval: 10s
+
+  # P2 hardening: worker processes record event counters/histograms
+  # (worker_events_total, job_duration_seconds, queue_jobs_*, llm_*, ...)
+  # in their own registry, which the API /metrics surface cannot see.
+  # Each worker exposes its registry on :9100 (WORKER_METRICS_PORT) and is
+  # scraped directly so worker metrics are observable. Prometheus counter
+  # resets on worker restart are handled natively by rate().
+  - job_name: "aegisforge-workers"
+    static_configs:
+      - targets: ["worker-1:9100", "worker-2:9100"]
+    scrape_interval: 10s

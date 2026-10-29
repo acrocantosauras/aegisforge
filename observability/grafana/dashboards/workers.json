@@ -33,11 +33,11 @@
       "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
       "targets": [
         {
-          "expr": "rate(worker_registrations_total[5m])",
+          "expr": "sum(rate(worker_registrations_total[5m]))",
           "legendFormat": "registrations/s"
         },
         {
-          "expr": "rate(worker_deregistrations_total[5m])",
+          "expr": "sum(rate(worker_deregistrations_total[5m]))",
           "legendFormat": "deregistrations/s"
         }
       ]
@@ -48,7 +48,7 @@
       "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
       "targets": [
         {
-          "expr": "rate(worker_heartbeat_failures_total[5m])",
+          "expr": "sum(rate(worker_heartbeat_failures_total[5m]))",
           "legendFormat": "heartbeat failures/s"
         }
       ]
@@ -59,15 +59,15 @@
       "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
       "targets": [
         {
-          "expr": "rate(worker_events_total{status=\"claimed\"}[5m])",
+          "expr": "sum by (status) (rate(worker_events_total{status=\"claimed\"}[5m]))",
           "legendFormat": "claimed/s"
         },
         {
-          "expr": "rate(worker_events_total{status=\"completed\"}[5m])",
+          "expr": "sum by (status) (rate(worker_events_total{status=\"completed\"}[5m]))",
           "legendFormat": "completed/s"
         },
         {
-          "expr": "rate(worker_events_total{status=\"failed\"}[5m])",
+          "expr": "sum by (status) (rate(worker_events_total{status=\"failed\"}[5m]))",
           "legendFormat": "failed/s"
         }
       ]
@@ -93,15 +93,15 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
       "targets": [
         {
-          "expr": "rate(queue_jobs_dequeued_total[5m])",
+          "expr": "sum(rate(queue_jobs_dequeued_total[5m]))",
           "legendFormat": "dequeued/s"
         },
         {
-          "expr": "rate(queue_jobs_claimed_total[5m])",
+          "expr": "sum(rate(queue_jobs_claimed_total[5m]))",
           "legendFormat": "claimed/s"
         },
         {
-          "expr": "rate(worker_events_total{status=\"completed\"}[5m])",
+          "expr": "sum by (status) (rate(worker_events_total{status=\"completed\"}[5m]))",
           "legendFormat": "completed/s"
         }
       ]
@@ -146,16 +146,72 @@
       "gridPos": { "h": 8, "w": 8, "x": 16, "y": 14 },
       "targets": [
         {
-          "expr": "rate(jobs_recovered_total[5m])",
+          "expr": "sum(rate(jobs_recovered_total[5m]))",
           "legendFormat": "recovered/s"
         },
         {
-          "expr": "rate(stuck_jobs_detected_total[5m])",
+          "expr": "sum(rate(stuck_jobs_detected_total[5m]))",
           "legendFormat": "stuck detected/s"
         },
         {
-          "expr": "rate(stuck_jobs_recovered_total[5m])",
+          "expr": "sum(rate(stuck_jobs_recovered_total[5m]))",
           "legendFormat": "stuck recovered/s"
+        }
+      ]
+    },
+    {
+      "title": "Worker Scrape Health (per worker)",
+      "description": "Prometheus scrape status of each worker's own metrics endpoint (aegisforge-workers job). A value of 0 means the worker process or its metrics endpoint is down.",
+      "type": "stat",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 22 },
+      "targets": [
+        {
+          "expr": "up{job=\"aegisforge-workers\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "steps": [
+              { "value": 0, "color": "red" },
+              { "value": 1, "color": "green" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Per-Worker Job Events",
+      "description": "Worker lifecycle events broken out per worker process (instance label from the aegisforge-workers scrape job).",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 22 },
+      "targets": [
+        {
+          "expr": "sum by (instance, status) (rate(worker_events_total[5m]))",
+          "legendFormat": "{{instance}} {{status}}"
+        }
+      ]
+    },
+    {
+      "title": "Per-Worker Capacity",
+      "description": "Advertised capacity, active jobs, and available slots per worker process.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 22 },
+      "targets": [
+        {
+          "expr": "worker_capacity",
+          "legendFormat": "{{instance}} capacity"
+        },
+        {
+          "expr": "worker_active_jobs",
+          "legendFormat": "{{instance}} active"
+        },
+        {
+          "expr": "worker_available_slots",
+          "legendFormat": "{{instance}} available"
         }
       ]
     }

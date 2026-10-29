@@ -103,6 +103,14 @@ class Settings(BaseSettings):
     worker_capacity: int = Field(default=1)
     worker_capacity_stale_after_seconds: int = Field(default=90)
 
+    # P2 hardening — Worker metrics exposure. Each worker process registers
+    # event counters/histograms (worker_events_total, job_duration_seconds,
+    # queue_jobs_*, llm_*, ...) in its own registry, which the API's /metrics
+    # surface cannot see. Workers expose their registry on this HTTP port so
+    # Prometheus can scrape each worker directly (aegisforge-workers job).
+    # Set to 0 to disable the endpoint.
+    worker_metrics_port: int = Field(default=9100)
+
     # Approval Settings
     approval_required_risk_levels: str = Field(default="high,critical")
     approval_timeout_hours: int = Field(default=24)
