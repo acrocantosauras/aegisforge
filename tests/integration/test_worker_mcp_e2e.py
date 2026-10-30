@@ -271,8 +271,87 @@ class TestSeparateWorkerAsyncMCP:
 
     @staticmethod
     @pytest.fixture(scope="class")
-    def api_base_url() -> str:
-        return "http://localhost:8000"
+    def api_server(mcp_server_script: str, tmp_path_factory: pytest.TempPathFactory):
+        """Disposable API process wired to the disposable PG/Redis targets.
+
+        The historical fixture returned the shared development stack
+        (``http://localhost:8000``), so this suite created users, requests,
+        and jobs in live data while the worker fixture and the DB
+        verification queries used the guard-mandated disposable services
+        (``tests/integration/conftest.py``) -- a mismatch that both polluted
+        the live stack and made the persistence assertion fail. Spawning the
+        API from the same ``PG_URL``/``REDIS_URL`` keeps the full
+        API -> Redis -> worker -> MCP -> DB path while staying isolated.
+        """
+        import socket
+
+        import httpx
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = int(probe.getsockname()[1])
+
+        log_path = tmp_path_factory.mktemp("api") / "api_server.log"
+        env = _worker_env(mcp_server_script, "api-server")
+        with open(log_path, "w", encoding="utf-8") as log_file:
+            proc = subprocess.Popen(
+                [
+                    PYTHON,
+                    "-m",
+                    "uvicorn",
+                    "aegisforge.app:app",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(port),
+                ],
+                env=env,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                cwd=str(Path(__file__).resolve().parents[2]),
+            )
+        base_url = f"http://127.0.0.1:{port}"
+
+        # Wait for readiness against the DISPOSABLE dependencies; fail loudly
+        # (with the server log) instead of silently falling back to a shared
+        # endpoint.
+        ready = False
+        last_error = ""
+        deadline = time.monotonic() + 45.0
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                break
+            try:
+                with httpx.Client(base_url=base_url, timeout=3.0) as client:
+                    if client.get("/api/v1/ready").status_code == 200:
+                        ready = True
+                        break
+            except Exception as exc:  # server not accepting connections yet
+                last_error = str(exc)
+            time.sleep(0.5)
+
+        try:
+            if not ready:
+                try:
+                    log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
+                except OSError:
+                    log_tail = "<log unavailable>"
+                raise RuntimeError(
+                    f"Disposable API never became ready on {base_url} "
+                    f"(exit code {proc.poll()}, last probe error: {last_error}):\n{log_tail}"
+                )
+            yield base_url
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                proc.kill()
+
+    @staticmethod
+    @pytest.fixture(scope="class")
+    def api_base_url(api_server) -> str:
+        return api_server
 
     def test_worker_executes_mcp_tool_end_to_end(
         self,
