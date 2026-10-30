@@ -20,6 +20,12 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    # The healthcheck authenticates *inside* the container, so it needs the
+    # same value the server was started with. Without this the shell falls
+    # back to the default and the check fails whenever REDIS_PASSWORD is
+    # overridden (the container becomes unhealthy and blocks api/workers).
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-aegisforge-dev-redis-password}
     # Password-authenticated Redis. An unauthenticated Redis on a published
     # port is a P1 exposure (config/execution surface). Override the default
     # via REDIS_PASSWORD in production; the default keeps local dev working.
