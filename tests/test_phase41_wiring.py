@@ -522,3 +522,39 @@ class TestConfigHelpers:
             database_url="sqlite:///:memory:",
         )
         assert settings.cors_origins == "http://localhost:3000,http://localhost:3001"
+
+    def test_cors_preflight_allows_configured_local_origins_only(self):
+        from fastapi.testclient import TestClient
+
+        from aegisforge.app import create_app
+
+        settings = Settings(
+            cors_origins="http://localhost:3000,http://localhost:3131",
+            database_url="sqlite:///:memory:",
+            secret_key="cors-test-secret",
+            environment="test",
+        )
+        client = TestClient(create_app(settings=settings))
+
+        for origin in ("http://localhost:3000", "http://localhost:3131"):
+            response = client.options(
+                "/api/v1/auth/register",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+            assert response.status_code == 200
+            assert response.headers["access-control-allow-origin"] == origin
+
+        rejected = client.options(
+            "/api/v1/auth/register",
+            headers={
+                "Origin": "http://localhost:3999",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert rejected.status_code == 400
+        assert "access-control-allow-origin" not in rejected.headers
