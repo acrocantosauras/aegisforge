@@ -214,6 +214,41 @@ class TestAtomicDequeueClaimDurability:
         # Claim released after completion.
         assert queue.get_claim_owner(job.job_id) is None
 
+    def test_atomic_dequeue_counts_claim_metric(self, redis_client: Any) -> None:
+        """queue_jobs_claimed_total must increment on the atomic pop+claim path.
+
+        Regression: claims acquired inside DEQUEUE_CLAIM_LUA never reached
+        record_job_claimed() — which only fired from claim_job(), a call
+        skipped after a successful atomic dequeue — so the production claim
+        counter (and the Grafana claim-rate panel built on it) stayed pinned
+        at 0 while jobs were demonstrably claimed
+        (worker_events_total{status="claimed"} moved).
+        """
+        from aegisforge.observability.metrics import get_metrics
+
+        def claimed_total() -> float:
+            for line in get_metrics().decode().splitlines():
+                if line.startswith("queue_jobs_claimed_total "):
+                    return float(line.split()[-1])
+            return 0.0
+
+        queue = _queue(redis_client)
+        manager = JobManager(queue)
+        manager.submit_job(
+            request_id="req-metric",
+            workflow_id="wf-metric",
+            organization_id="org-a",
+        )
+        before = claimed_total()
+
+        job = queue.dequeue("w-metric", capacity=1)
+        assert job is not None
+        assert queue.atomic_dequeue_available is True
+        assert queue.is_claimed(job.job_id) is True
+        # Exactly one increment per successful claim (no double counting on
+        # the fallback claim_job() path, which is not used here).
+        assert claimed_total() == before + 1
+
 
 @requires_redis
 class TestIdempotencyConcurrency:

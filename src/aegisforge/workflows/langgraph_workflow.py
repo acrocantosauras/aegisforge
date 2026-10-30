@@ -189,6 +189,10 @@ class _WorkflowContext:
         self.approval_service: Any | None = None
         self.tracer: Tracer | None = None
         self.mcp_lifecycle: Any | None = None
+        # Phase 6G: allow test/inline code to attach ad-hoc execution metadata
+        # without widening the public workflow dependency surface.
+        self.request_id: str | None = None
+        self.workflow_id: str | None = None
 
     def reset(self) -> None:
         if self.mcp_lifecycle is not None:
@@ -203,6 +207,8 @@ class _WorkflowContext:
         self.approval_service = None
         self.tracer = None
         self.mcp_lifecycle = None
+        self.request_id = None
+        self.workflow_id = None
 
 
 _ctx = _WorkflowContext()
