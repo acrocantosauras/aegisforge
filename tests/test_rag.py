@@ -264,6 +264,60 @@ def test_in_memory_vector_store_delete() -> None:
     assert store.count() == 1
 
 
+def test_in_memory_vector_store_delete_is_document_scoped() -> None:
+    """Deleting one document must not remove another document's vectors.
+
+    Regression: the old delete was org+owner scoped only, so deleting one
+    document removed every embedding for that owner. The store must narrow
+    (never widen) the delete scope to the target document.
+    """
+    store = InMemoryVectorStore()
+    provider = DeterministicEmbeddingProvider(dimension=64)
+    vec = provider.embed_text("content")
+
+    # Two documents under the same org + owner so a broken org+owner-only
+    # delete would wipe both.
+    store.add(
+        [
+            VectorStoreEntry(
+                id="keep-c0", content="Keep me", embedding=vec,
+                metadata={"document_id": "doc-keep", "source": "keep.md"},
+            ),
+            VectorStoreEntry(
+                id="drop-c0", content="Drop me", embedding=vec,
+                metadata={"document_id": "doc-drop", "source": "drop.md"},
+            ),
+            VectorStoreEntry(
+                id="drop-c1", content="Drop me too", embedding=vec,
+                metadata={"document_id": "doc-drop", "source": "drop.md"},
+            ),
+        ],
+        organization_id="org-scope",
+        owner_id="user-scope",
+    )
+    assert store.count("org-scope", "user-scope") == 3
+
+    deleted = store.delete_by_document(
+        "doc-drop", organization_id="org-scope", owner_id="user-scope"
+    )
+    assert deleted == 2
+    assert store.count("org-scope", "user-scope") == 1
+
+    # The kept document's vector survives and is still retrievable.
+    results = store.search(
+        provider.embed_text("Keep me"), top_k=5,
+        organization_id="org-scope", owner_id="user-scope",
+        similarity_threshold=0.0,
+    )
+    assert [r.id for r in results] == ["keep-c0"]
+
+    # A cross-owner delete attempt must not touch the kept vectors.
+    assert store.delete_by_document(
+        "doc-keep", organization_id="org-scope", owner_id="other-user"
+    ) == 0
+    assert store.count("org-scope", "user-scope") == 1
+
+
 def test_in_memory_vector_store_count() -> None:
     store = InMemoryVectorStore()
     provider = DeterministicEmbeddingProvider(dimension=64)

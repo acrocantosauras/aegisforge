@@ -492,7 +492,16 @@ class PgVectorStore(VectorStore):
 
             session = self._session_factory()
             try:
-                where_clauses = ["organization_id = :org_id", "owner_id = :owner_id"]
+                # The vector_embeddings table has no document_id column: the
+                # document linkage lives in the metadata JSONB (written by
+                # document_service / demo seed). Without the metadata predicate
+                # this DELETE would remove EVERY embedding for the org+owner,
+                # not just the target document (cross-document data loss).
+                where_clauses = [
+                    "organization_id = :org_id",
+                    "owner_id = :owner_id",
+                    "metadata->>'document_id' = :doc_id",
+                ]
                 params: dict[str, Any] = {
                     "doc_id": document_id,
                     # Fail-closed: never delete across tenants or owners, even

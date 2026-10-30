@@ -188,12 +188,56 @@ class TestPgVectorStore:
 
     def test_delete_by_document(self, store, pg_session_factory):
         org = "org-it-5"
+        owner = "owner-it-5"
         provider = DeterministicEmbeddingProvider(dimension=384)
-        store.add(_entries("doc-e", ["One", "Two", "Three"], provider), organization_id=org)
-        assert store.count(organization_id=org) == 3
-        deleted = store.delete_by_document("doc-e", organization_id=org)
+        store.add(
+            _entries("doc-e", ["One", "Two", "Three"], provider),
+            organization_id=org,
+            owner_id=owner,
+        )
+        assert store.count(organization_id=org, owner_id=owner) == 3
+        deleted = store.delete_by_document("doc-e", organization_id=org, owner_id=owner)
         assert deleted == 3
-        assert store.count(organization_id=org) == 0
+        assert store.count(organization_id=org, owner_id=owner) == 0
+        # Fail-closed: another owner sees nothing after delete.
+        assert store.count(organization_id=org, owner_id="other-owner") == 0
+
+    def test_delete_by_document_is_document_scoped(self, store, pg_session_factory):
+        """Deleting one document must not remove another document's vectors.
+
+        Regression: vector_embeddings has no document_id column, so the delete
+        predicate must use the metadata JSONB. Before the fix the delete was
+        org+owner scoped and wiped every embedding for the owner.
+        """
+        org = "org-it-5b"
+        owner = "owner-it-5b"
+        provider = DeterministicEmbeddingProvider(dimension=384)
+        store.add(
+            _entries("doc-keep", ["Keep me"], provider),
+            organization_id=org,
+            owner_id=owner,
+        )
+        store.add(
+            _entries("doc-drop", ["Drop me", "and me"], provider),
+            organization_id=org,
+            owner_id=owner,
+        )
+        assert store.count(organization_id=org, owner_id=owner) == 3
+
+        deleted = store.delete_by_document("doc-drop", organization_id=org, owner_id=owner)
+        assert deleted == 2
+        assert store.count(organization_id=org, owner_id=owner) == 1
+
+        # The other document's vector survives and is still retrievable.
+        emb = provider.embed_text("Keep me")
+        results = store.search(
+            emb,
+            top_k=5,
+            organization_id=org,
+            owner_id=owner,
+            similarity_threshold=-1.0,
+        )
+        assert [r.id for r in results] == ["doc-keep-c0"]
 
     def test_persistence_after_restart(self, pg_session_factory):
         """A NEW store instance (process restart) still retrieves data."""

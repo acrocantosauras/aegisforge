@@ -77,6 +77,13 @@ def ingest_and_store_document(
 
     Vector indexing is best-effort: a vector-store failure is reported on the
     result but never rolls back the authoritative document/chunk rows.
+
+    Ordering (integrity): the authoritative document/chunk rows are committed
+    *before* vectors are indexed. The vector store commits in its own
+    transaction, so indexing first would leave embeddings behind as orphans if
+    the document commit then failed; committing the rows first makes that
+    impossible (a document simply ends up unindexed when the vector write
+    fails, which is the documented best-effort behaviour).
     """
     document_id = document_id or f"doc-{uuid.uuid4().hex[:12]}"
     safe_source = sanitize_filename(source or title or "document")
@@ -92,6 +99,36 @@ def ingest_and_store_document(
         chunk_overlap=settings.chunk_overlap,
         metadata=metadata,
     )
+
+    # Persist the authoritative rows first. If this commit fails, the function
+    # raises before any vector is written, so no orphan embeddings can exist.
+    db.add(
+        DocumentModel(
+            id=document_id,
+            organization_id=organization_id,
+            title=title,
+            content_type=content_type,
+            source=safe_source,
+            content_hash=ingestion_result.content_hash,
+            chunk_count=len(ingestion_result.chunks),
+            status="completed",
+            doc_metadata=json.dumps(ingestion_result.metadata),
+            uploaded_by=owner_id,
+        )
+    )
+    for chunk in ingestion_result.chunks:
+        db.add(
+            DocumentChunkModel(
+                id=chunk.chunk_id,
+                document_id=document_id,
+                organization_id=organization_id,
+                content=chunk.content,
+                position=chunk.position,
+                source=chunk.source,
+                chunk_metadata=json.dumps(chunk.metadata),
+            )
+        )
+    db.commit()
 
     indexed = False
     indexing_error = ""
@@ -129,34 +166,6 @@ def ingest_and_store_document(
     except Exception as exc:
         indexing_error = str(exc)
         logger.warning("Vector storage failed (non-fatal): %s", exc)
-
-    db.add(
-        DocumentModel(
-            id=document_id,
-            organization_id=organization_id,
-            title=title,
-            content_type=content_type,
-            source=safe_source,
-            content_hash=ingestion_result.content_hash,
-            chunk_count=len(ingestion_result.chunks),
-            status="completed",
-            doc_metadata=json.dumps(ingestion_result.metadata),
-            uploaded_by=owner_id,
-        )
-    )
-    for chunk in ingestion_result.chunks:
-        db.add(
-            DocumentChunkModel(
-                id=chunk.chunk_id,
-                document_id=document_id,
-                organization_id=organization_id,
-                content=chunk.content,
-                position=chunk.position,
-                source=chunk.source,
-                chunk_metadata=json.dumps(chunk.metadata),
-            )
-        )
-    db.commit()
 
     return IngestedDocument(
         document_id=document_id,
