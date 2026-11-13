@@ -6,6 +6,11 @@ import { LoadingLine, EmptyState, ErrorBox } from "@/components/ui/states";
 import { useAuth } from "@/lib/auth";
 import { apiClient } from "@/lib/api";
 
+// The agent registry is client-rendered only. Keep this page out of static
+// prerendering so production builds do not attempt to server-render its data
+// fetcher without a configured API host.
+export const dynamic = "force-dynamic";
+
 interface Agent {
   agent_type: string;
   name: string;
@@ -51,7 +56,9 @@ export default function AgentsPage() {
       .catch((err: unknown) => {
         if (!cancelled) {
           setAgents([]);
-          setError(err instanceof Error ? err.message : "Failed to load agents");
+          setError(
+            err instanceof Error ? err.message : "Failed to load agents"
+          );
         }
       })
       .finally(() => {

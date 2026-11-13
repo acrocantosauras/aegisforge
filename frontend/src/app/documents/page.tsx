@@ -9,6 +9,8 @@ import { useAuth } from "@/lib/auth";
 import { apiClient } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/status";
 
+export const dynamic = "force-dynamic";
+
 interface Document {
   id: string;
   title: string;
