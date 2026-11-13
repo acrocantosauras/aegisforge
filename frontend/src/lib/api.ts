@@ -580,87 +580,101 @@ export class ApiClient {
   }
 }
 
-export interface WorkflowTask {
-  task_id: string;
-  description: string;
-  agent_type: string;
-  dependencies: string[];
-  status: string;
-  retries: number;
-  duration_ms: number | null;
-  summary: string;
-  errors: string[];
-  approval_required: boolean;
-  tools_used: string[];
-  evidence_count: number;
-}
-
-export interface WorkflowGraph {
-  workflow_id: string;
-  request_id: string;
-  status: string;
-  nodes: { task_id: string; agent_type: string; status: string }[];
-  edges: { from: string; to: string }[];
-}
-
-export interface WorkflowEvaluation {
-  planning?: {
-    task_count?: number;
-    parallel_waves?: number;
-    max_parallelism?: number;
-    /** Backend PlanEvaluationResult reports ``overall_score``. */
-    overall_score?: number;
-    score?: number;
-  };
-  collaboration?: {
-    total_tasks?: number;
-    tasks_with_references?: number;
-    references_resolved?: number;
-    references_failed?: number;
-    information_passed_ratio?: number;
-    score?: number;
-  };
-  final_response?: {
-    produced?: boolean;
-    grounded?: boolean;
-    citation_count?: number;
-    complete?: boolean;
-    failed_upstream_count?: number;
-    score?: number;
-  };
-  overall_score?: number;
-}
-
-export interface WorkflowResult {
-  workflow_id: string;
-  request_id: string;
-  status: string;
-  agent_type: string;
-  answer: string;
-  summary: string;
-  citations: Record<string, unknown>[];
-  evidence: Record<string, unknown>[];
-  tools_used: string[];
-  confidence: number | null;
-  failed_upstream: string[];
-  errors: string[];
-}
-
 export interface RequestHistoryItem {
   id: string;
   intent: string;
   status: string;
   created_at: string;
 }
+export interface Citation {
+  id?: string;
+  title?: string;
+  source?: string;
+  document_id?: string;
+  chunk_id?: string;
+  quality_score?: number;
+  score?: number;
+}
+export interface WorkflowTask {
+  task_id: string;
+  status: string;
+  dependencies?: string[];
+  approval_required?: boolean;
+  agent_type?: string;
+  description?: string;
+  summary?: string;
+  duration_ms?: number | null;
+  retries?: number;
+  tools_used?: string[];
+  evidence_count?: number;
+  errors?: string[];
+}
+
+export interface WorkflowGraph {
+  workflow_id?: string;
+  request_id?: string;
+  status?: string;
+  nodes: { task_id: string; agent_type: string; status: string }[];
+  edges: { from: string; to: string }[];
+}
+
+export interface WorkflowEvaluation {
+  overall_score?: number;
+  planning?: {
+    task_count?: number;
+    parallel_waves?: number;
+    overall_score?: number;
+    score?: number;
+    plan_valid?: boolean;
+    has_dependencies?: boolean;
+    has_tool_permissions?: boolean;
+    agent_type_diversity?: number;
+    validation_errors?: string[];
+  };
+  collaboration?: {
+    score?: number;
+    information_passed_ratio?: number;
+    total_tasks?: number;
+    tasks_with_references?: number;
+    references_resolved?: number;
+    references_failed?: number;
+    conflicting_outputs?: number;
+    missing_evidence_tasks?: number;
+    redundant_tasks?: number;
+  };
+  final_response?: {
+    score?: number;
+    produced?: boolean;
+    grounded?: boolean;
+    citation_count?: number;
+    complete?: boolean;
+    failed_upstream_count?: number;
+  };
+}
+
+export interface WorkflowResult {
+  workflow_id?: string;
+  request_id?: string;
+  status?: string;
+  answer: string;
+  citations: Citation[];
+  evidence: Record<string, unknown>[];
+  tools_used: string[];
+  agent_type?: string;
+  confidence?: number | null;
+  failed_upstream: string[];
+  errors: string[];
+  summary?: string;
+}
 
 export interface SystemStatus {
-  status: string;
+  status: "healthy" | "degraded";
   components: {
     api: string;
     database: string;
     redis: string;
     workers: {
-      status: string;
+      status: "ok" | "none_active";
       active: number;
       healthy: number;
       list: {
@@ -669,7 +683,10 @@ export interface SystemStatus {
         healthy: boolean;
       }[];
     };
-    queue: { status: string; depth: number };
+    queue: {
+      status?: string;
+      depth: number;
+    };
   };
 }
 
