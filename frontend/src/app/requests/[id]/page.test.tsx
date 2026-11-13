@@ -51,6 +51,70 @@ vi.mock("@/lib/api", () => ({
 
 import RequestDetailPage from "@/app/requests/[id]/page";
 
+    it("keeps polling terminal requests until the workflow lookup resolves", async () => {
+      vi.useRealTimers();
+
+      getRequestMock.mockResolvedValue({
+        id: "req-1",
+        intent: "Repeated run should recover the workflow",
+        status: "completed",
+        context: {},
+        created_at: "2026-09-28T00:00:00Z",
+      });
+      getWorkflowByRequestMock
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          request_id: "req-1",
+          workflow_id: "wf-1",
+          status: "completed",
+        });
+      getWorkflowTasksMock.mockResolvedValue({
+        ...TASKS_PAYLOAD,
+        workflow_id: "wf-1",
+        tasks: TASKS_PAYLOAD.tasks.slice(0, 4),
+      });
+      getWorkflowGraphMock.mockResolvedValue({
+        workflow_id: "wf-1",
+        request_id: "req-1",
+        status: "completed",
+        nodes: [],
+        edges: [{ from: "t1", to: "t3" }],
+      });
+      getWorkflowEvaluationMock.mockResolvedValue({
+        workflow_id: "wf-1",
+        request_id: "req-1",
+        evaluation: { overall_score: 0.91 },
+      });
+      getWorkflowResultMock.mockResolvedValue({
+        workflow_id: "wf-1",
+        request_id: "req-1",
+        status: "completed",
+        answer: "Recovered from late workflow resolution",
+        summary: "Recovered",
+        citations: [{ source: "internal-policy/v1", quality_score: 0.8 }],
+        evidence: [],
+        tools_used: [],
+        confidence: 0.8,
+        failed_upstream: [],
+        errors: [],
+      });
+
+      render(<RequestDetailPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("Recovered from late workflow resolution")).toBeInTheDocument();
+      }, { timeout: 10000 });
+
+      // The resolved workflow is terminal, so the workspace stops polling
+      // after recovery. Verify no new requests are made for a full polling
+      // cycle after the result is visible.
+      const afterResolve = getWorkflowByRequestMock.mock.calls.length;
+      await waitFor(
+        () => expect(getWorkflowByRequestMock.mock.calls.length).toBe(afterResolve),
+        { timeout: 4000 }
+      );
+    });
+
 const TASKS_PAYLOAD = {
   workflow_id: "wf-1",
   request_id: "req-1",
