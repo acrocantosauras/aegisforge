@@ -119,6 +119,26 @@ groups:
           summary: "PostgreSQL is unreachable"
           description: "The /ready endpoint is returning 503. Database may be down."
 
+      # API unreachable: Prometheus cannot scrape it
+      - alert: APIDown
+        expr: up{job="aegisforge-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AegisForge API is down"
+          description: "Prometheus has failed to scrape the API /metrics endpoint for 2 minutes."
+
+      # API latency high (p95 over all routes)
+      - alert: HighAPILatencyP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API p95 latency above 2s"
+          description: "p95 request latency has exceeded 2 seconds for 10 minutes. The 2s threshold is a placeholder, not a measured SLO."
+
       # API error rate high
       - alert: HighAPIErrorRate
         expr: rate(http_requests_total{status=~"5.."}[5m]) / rate(http_requests_total[5m]) > 0.05

@@ -1,0 +1,57 @@
+# Alertmanager configuration TEMPLATE for AegisForge. NOT wired into any compose file.
+#
+# Why it is not enabled: no real notification destination has been provided, and
+# running Alertmanager without one would only make alerts look "routed". Until a
+# receiver below is filled in and a test alert is delivered end to end, alert
+# delivery is NOT VERIFIED.
+#
+# To enable:
+#   1. Copy to observability/alertmanager.yml and fill in ONE receiver (use secret
+#      files / your secret manager; never commit real webhook URLs or passwords).
+#   2. Add an `alertmanager` service (image prom/alertmanager, pinned tag) to the
+#      compose file, mounting that file read-only, internal network only.
+#   3. In observability/prometheus.yml add:
+#        alerting:
+#          alertmanagers:
+#            - static_configs:
+#                - targets: ["alertmanager:9093"]
+#   4. Validate:  docker run --rm --entrypoint amtool -v <dir>:/c prom/alertmanager check-config /c/alertmanager.yml
+#   5. Fire a test alert (e.g. stop the API for > 2 min to trigger APIDown) and confirm the
+#      notification ARRIVES at the real destination, then that it resolves.
+
+route:
+  receiver: default
+  group_by: ["alertname", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: default
+      repeat_interval: 1h
+
+receivers:
+  - name: default
+    # Fill in exactly one of the following (examples; all values are placeholders):
+    #
+    # webhook_configs:
+    #   - url_file: /etc/alertmanager/secrets/webhook_url   # file contains the URL
+    #     send_resolved: true
+    #
+    # email_configs:
+    #   - to: oncall@example.com
+    #     from: alertmanager@example.com
+    #     smarthost: smtp.example.com:587
+    #     auth_username: alertmanager@example.com
+    #     auth_password_file: /etc/alertmanager/secrets/smtp_password
+    #     send_resolved: true
+    #
+    # pagerduty_configs:
+    #   - routing_key_file: /etc/alertmanager/secrets/pagerduty_key
+    #     send_resolved: true
+
+inhibit_rules:
+  # While the API is down, suppress the noisier symptom alerts.
+  - source_matchers: ['alertname="APIDown"']
+    target_matchers: ['alertname=~"HighAPIErrorRate|HighAPILatencyP95"']
+    equal: []

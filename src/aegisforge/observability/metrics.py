@@ -375,6 +375,21 @@ def track_http_request(method: str, endpoint: str, status_code: int = 200) -> Ge
 def track_llm_request(provider: str, model: str) -> Generator[dict[str, Any], None, None]:
     """Track an LLM request. Yields a mutable dict to record token counts."""
     metadata: dict[str, Any] = {"tokens": 0}
+    from opentelemetry.trace import SpanKind
+
+    from aegisforge.observability.otel import set_attributes, set_error, start_span
+
+    with start_span("llm.request", {"llm.provider": provider, "llm.model": model}, SpanKind.CLIENT) as span:
+        try:
+            yield from _track_llm_inner(provider, model, metadata)
+        except Exception as exc:
+            set_error(span, exc)
+            raise
+        finally:
+            set_attributes(span, {"llm.tokens": int(metadata.get("tokens", 0) or 0)})
+
+
+def _track_llm_inner(provider: str, model: str, metadata: dict[str, Any]) -> Generator[dict[str, Any], None, None]:
     if not HAS_PROMETHEUS:
         yield metadata
         return
