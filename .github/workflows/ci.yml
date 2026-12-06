@@ -232,6 +232,63 @@ jobs:
           AEGISFORGE_TEST_DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge_test
         run: pytest -q tests/integration/test_redis_integration.py
 
+  integration-extended:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: aegisforge
+          POSTGRES_PASSWORD: aegisforge
+          POSTGRES_DB: aegisforge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aegisforge"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6390:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+
+      - name: Apply database migrations
+        env:
+          DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge_test
+        run: alembic upgrade head
+
+      - name: Cancellation, side-effect, invitation and vector-error integration tests
+        env:
+          AEGISFORGE_INTEGRATION_TESTS: "true"
+          AEGISFORGE_TEST_INFRA_DISPOSABLE: "true"  # CI service containers are ephemeral
+          AEGISFORGE_TEST_REDIS_URL: redis://127.0.0.1:6390/0
+          AEGISFORGE_TEST_DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge_test
+        run: >-
+          pytest -q
+          tests/integration/test_cancellation_redis.py
+          tests/integration/test_side_effect_concurrency.py
+          tests/integration/test_invitation_concurrency.py
+          tests/integration/test_vector_search_errors.py
+
   integration-distributed:
     runs-on: ubuntu-latest
     services:
