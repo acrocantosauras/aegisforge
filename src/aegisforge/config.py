@@ -128,7 +128,19 @@ class Settings(BaseSettings):
     task_default_max_retries: int = Field(default=2)
 
     # Phase 5 — Advanced RAG (hybrid retrieval)
+    # Evidence gate (see aegisforge.rag.relevance).  Defaults are calibrated for the
+    # DETERMINISTIC embedding provider only (scripts/calibrate_retrieval.py); recalibrate for any real model.
+    rag_answerability_enabled: bool = Field(default=True)
+    # None = auto: the calibrated value for the deterministic provider; for any other
+    # embedding provider the gate is DISABLED (with a warning) until you calibrate and set this.
+    rag_min_vector_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    rag_min_term_coverage: float = Field(default=0.5, ge=0.0, le=1.0)
+    rag_min_matched_terms: int = Field(default=3, ge=0)
     rag_hybrid_enabled: bool = Field(default=False)
+    # Distributed tracing (OpenTelemetry). Off unless enabled AND an OTLP/HTTP endpoint is set.
+    otel_enabled: bool = Field(default=False)
+    otel_exporter_otlp_endpoint: str = Field(default="")  # e.g. http://otel-collector:4318
+    otel_sample_ratio: float = Field(default=1.0, ge=0.0, le=1.0)
     rag_reranker: str = Field(default="deterministic")  # deterministic | llm
     rag_query_expansion_enabled: bool = Field(default=False)
     rag_query_expansion_max: int = Field(default=3)
@@ -144,6 +156,25 @@ class Settings(BaseSettings):
     mcp_health_check_interval_seconds: int = Field(default=60)
 
     # Rate Limiting Settings
+    # Public self-registration drops users into the shared default organization.
+    # None = auto: open in development/test, CLOSED in production (invite-only
+    # onboarding is the intended production model).  Set explicitly to override.
+    registration_enabled: bool | None = Field(default=None)
+    # The built-in knowledge.search tool ships a SAMPLE knowledge base of invented
+    # policies. None = auto: enabled in development/test. It is NEVER served in
+    # production, and explicitly enabling it there stops the process from starting.
+    sample_knowledge_enabled: bool | None = Field(default=None)
+    invitation_expiry_hours: int = Field(default=72, ge=1, le=24 * 30)
+    # Invitation delivery: none | file (development outbox only) | smtp
+    invitation_delivery: str = Field(default="none")
+    invitation_outbox_dir: str = Field(default="invitation_outbox")
+    public_app_url: str = Field(default="http://localhost:3000")
+    smtp_host: str = Field(default="")
+    smtp_port: int = Field(default=587)
+    smtp_username: str = Field(default="")
+    smtp_password: str = Field(default="")
+    smtp_from: str = Field(default="")
+    smtp_starttls: bool = Field(default=True)
     rate_limit_enabled: bool = Field(default=False)
     rate_limit_max_requests: int = Field(default=300)
     rate_limit_window_seconds: int = Field(default=60)
@@ -190,6 +221,27 @@ class Settings(BaseSettings):
             raise ValueError(
                 "Refusing to start: DEBUG must be false when environment=production."
             )
+        method = (self.invitation_delivery or "").lower()
+        if method not in ("none", "file", "smtp"):
+            raise ValueError(
+                f"Refusing to start: INVITATION_DELIVERY={self.invitation_delivery!r} is not one of none|smtp "
+                "(file is development-only)."
+            )
+        if method == "smtp" and not (self.smtp_host and self.smtp_from):
+            raise ValueError(
+                "Refusing to start: INVITATION_DELIVERY=smtp requires SMTP_HOST and SMTP_FROM "
+                "when environment=production."
+            )
+        if (self.invitation_delivery or "").lower() == "file":
+            raise ValueError(
+                "Refusing to start: INVITATION_DELIVERY=file is a development-only outbox and is not "
+                "allowed when environment=production."
+            )
+        if self.sample_knowledge_enabled is True:
+            raise ValueError(
+                "Refusing to start: SAMPLE_KNOWLEDGE_ENABLED=true is not allowed when "
+                "environment=production (the sample knowledge base contains invented policies)."
+            )
         if not self.rate_limit_enabled:
             logger.warning(
                 "SECURITY: rate limiting is DISABLED in production "
@@ -221,3 +273,19 @@ def get_model_provider_from_settings(settings: Settings | None = None):  # type:
     except Exception as exc:
         logger.warning("Failed to create model provider: %s", exc)
         return None
+
+
+def public_registration_allowed(settings: Settings) -> bool:
+    """Whether unauthenticated self-registration is permitted (fails closed in production)."""
+    if settings.registration_enabled is not None:
+        return settings.registration_enabled
+    return (settings.environment or "").strip().lower() not in _PRODUCTION_ENVIRONMENTS
+
+
+def sample_knowledge_allowed(settings: Settings) -> bool:
+    """Whether the built-in sample knowledge base may be served (fails closed in production)."""
+    if (settings.environment or "").strip().lower() in _PRODUCTION_ENVIRONMENTS:
+        return False  # production never serves synthetic knowledge, whatever the flags say
+    if settings.sample_knowledge_enabled is not None:
+        return settings.sample_knowledge_enabled
+    return True

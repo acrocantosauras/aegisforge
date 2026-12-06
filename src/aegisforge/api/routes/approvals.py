@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from aegisforge.approval.service import ApprovalService
+from aegisforge.auth.roles import is_org_privileged
 from aegisforge.config import Settings, get_settings
 from aegisforge.db.models import UserModel
 from aegisforge.db.session import get_db
@@ -135,7 +136,7 @@ def _authorize_and_decide(
     if existing.organization_id and existing.organization_id != user.organization_id:
         raise HTTPException(status_code=404, detail="Approval not found")
 
-    if user.role not in ("admin", "manager"):
+    if not is_org_privileged(user.role):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only admin or manager roles can approve requests",

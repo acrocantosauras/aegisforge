@@ -5,6 +5,9 @@ const nextConfig = {
   reactStrictMode: true,
   // Emit a self-contained server bundle for the production Docker image.
   output: "standalone",
+  // The app does not use next/image. Disable the built-in image optimizer so the
+  // /_next/image endpoint (a recurring Next.js advisory surface) is not exposed.
+  images: { unoptimized: true },
   // Legacy routes folded into their canonical replacements. Kept as redirects
   // so old links don't fall through to the dynamic /requests/[id] route.
   async redirects() {

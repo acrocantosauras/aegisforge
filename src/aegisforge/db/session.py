@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from aegisforge.config import Settings
+from aegisforge.observability.otel import instrument_engine
 
 
 @lru_cache(maxsize=32)
@@ -18,7 +19,9 @@ def get_engine(database_url: str):
         # so that all sessions share the same underlying connection.
         if ":memory:" in database_url or database_url == "sqlite://":
             engine_kwargs["poolclass"] = StaticPool
-    return create_engine(database_url, **engine_kwargs)
+    engine = create_engine(database_url, **engine_kwargs)
+    instrument_engine(engine)  # per-statement spans (verb + table only); no-op unless tracing is enabled
+    return engine
 
 
 def get_session_factory(settings: Settings):

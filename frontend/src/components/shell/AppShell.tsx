@@ -13,12 +13,14 @@ import {
   ShieldCheck,
   Activity,
   Settings,
+  Users,
   LogOut,
   Menu,
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { apiClient, type SystemStatus } from "@/lib/api";
+import { revokeSession, useMe } from "@/lib/onboarding";
 
 export function BrandMark({ size = 26 }: { size?: number }) {
   return (
@@ -152,6 +154,9 @@ export default function AppShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [approvalCount, setApprovalCount] = useState(0);
   const status = useSystemStatus(!!isAuthenticated && !isLoading, token);
+  // Server-computed capabilities drive navigation visibility only; the backend
+  // enforces every action regardless of what is shown here.
+  const me = useMe(isAuthenticated && !isLoading ? token : null);
 
   useEffect(() => {
     if (isLoading) return;
@@ -172,6 +177,17 @@ export default function AppShell({
 
   if (isLoading || !isAuthenticated) return null;
 
+  const sections = SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => !(item.href === "/execute" && me && !me.can_execute)),
+  }));
+  if (me?.can_manage_members || me?.role === "platform_admin") {
+    sections.push({
+      label: "Administration",
+      items: [{ href: "/organization", label: "Organization", icon: <Users size={15} /> }],
+    });
+  }
+
   const email = localStorage.getItem("aegisforge_email") || "operator";
   const initials = email.slice(0, 2).toUpperCase();
 
@@ -185,7 +201,7 @@ export default function AppShell({
           </span>
         </Link>
 
-        {SECTIONS.map((section) => (
+        {sections.map((section) => (
           <div key={section.label}>
             <div className="section-label">{section.label}</div>
             {section.items.map((item) => {
@@ -220,12 +236,15 @@ export default function AppShell({
             </span>
             <span className="user-meta">
               <span className="name">{email}</span>
-              <span className="sub">operator · default-org</span>
+              <span className="sub">
+                {me ? `${me.role.replace("_", " ")} · ${me.organization_name ?? me.organization_id}` : "signed in"}
+              </span>
             </span>
           </div>
           <button
             className="signout ghost"
             onClick={() => {
+              void revokeSession(token); // server-side: revokes this user's tokens
               logout();
               router.push("/login");
             }}

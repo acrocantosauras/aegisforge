@@ -5,9 +5,10 @@ from sqlalchemy.orm import Session
 
 from aegisforge.db.models import RequestModel, UserModel
 from aegisforge.db.session import get_db
+from aegisforge.domain.models import RequestStatus
 from aegisforge.domain.schemas import RequestCreate, RequestRead, RequestStatusUpdate
-from aegisforge.services.auth_service import get_current_user
-from aegisforge.services.request_service import create_request, get_request, update_request_status
+from aegisforge.services.auth_service import get_current_user, require_writer
+from aegisforge.services.request_service import cancel_request, create_request, get_request
 
 router = APIRouter(prefix="/requests", tags=["requests"])
 
@@ -16,7 +17,7 @@ router = APIRouter(prefix="/requests", tags=["requests"])
 def create_request_route(
     payload: RequestCreate,
     db: Session = Depends(get_db),
-    user: UserModel = Depends(get_current_user),
+    user: UserModel = Depends(require_writer),
 ) -> RequestModel:
     request = create_request(db, user.id, user.organization_id, payload.intent, payload.context)
     return request
@@ -72,4 +73,18 @@ def update_request_status_route(
     if request.organization_id != user.organization_id or request.requested_by != user.id:
         # 404 (never 403): must not confirm the existence of another user's request.
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
-    return update_request_status(db, request_id, payload.status)
+    # SECURITY: status is owned by the execution engine.  Clients may only
+    # cancel a request that has not reached a terminal state; allowing
+    # arbitrary values would let a user forge "completed" results.
+    if payload.status != RequestStatus.CANCELLED:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Clients may only set status to 'cancelled'",
+        )
+    if not cancel_request(db, request_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Request is already in a terminal state",
+        )
+    db.refresh(request)
+    return request

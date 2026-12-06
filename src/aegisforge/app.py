@@ -13,6 +13,8 @@ from aegisforge.api.routes.documents import router as documents_router
 from aegisforge.api.routes.evaluation import router as evaluation_router
 from aegisforge.api.routes.execution import router as execution_router
 from aegisforge.api.routes.health import router as health_router
+from aegisforge.api.routes.organizations import accept_router as accept_invitation_router
+from aegisforge.api.routes.organizations import router as organizations_router
 from aegisforge.api.routes.requests import router as requests_router
 from aegisforge.api.routes.tools import router as tools_router
 from aegisforge.api.routes.workflows import router as workflows_router
@@ -25,7 +27,18 @@ from aegisforge.observability.metrics import (
     get_metrics,
     get_metrics_content_type,
 )
+from aegisforge.observability.otel import TracingMiddleware, init_tracing
 
+
+def _native_telemetry_off() -> dict:
+    """Newer FastAPI releases auto-create an HTTP server span (recording url.query)
+    whenever a tracer provider is configured. Our sanitized TracingMiddleware is the
+    single source of server spans, so the built-in one is turned off where it exists."""
+    import inspect
+
+    if "telemetry" in inspect.signature(FastAPI.__init__).parameters:
+        return {"telemetry": {"tracing": False, "metrics": False, "logs": False}}
+    return {}
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -37,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
+        **_native_telemetry_off(),
     )
     app.state.settings = settings
 
@@ -73,6 +87,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from aegisforge.security.rate_limit import RateLimitMiddleware
 
     app.add_middleware(RateLimitMiddleware, settings=settings)
+    init_tracing(settings, "aegisforge-api")
+    app.add_middleware(TracingMiddleware)  # outermost: wraps CORS/rate limiting too
 
     @app.middleware("http")
     async def add_request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
@@ -118,6 +134,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(audit_router, prefix=settings.api_prefix)
     app.include_router(tools_router, prefix=settings.api_prefix)
     app.include_router(workflows_router, prefix=settings.api_prefix)
+    app.include_router(organizations_router, prefix=settings.api_prefix)
+    app.include_router(accept_invitation_router, prefix=settings.api_prefix)
 
     # Prometheus metrics endpoint
     @app.get("/metrics")

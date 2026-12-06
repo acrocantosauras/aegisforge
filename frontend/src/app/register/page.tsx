@@ -206,6 +206,22 @@ export default function RegisterPage() {
                 Sign in
               </Link>
             </p>
+            <p
+              style={{
+                textAlign: "center",
+                marginTop: 8,
+                fontSize: 13,
+                color: "var(--fg-muted)",
+              }}
+            >
+              Joining an organization?{" "}
+              <Link
+                href="/accept-invitation"
+                style={{ color: "var(--accent)", fontWeight: 600, textDecoration: "none" }}
+              >
+                Accept your invitation
+              </Link>
+            </p>
           </div>
         </div>
       </div>

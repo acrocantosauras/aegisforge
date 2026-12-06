@@ -301,4 +301,22 @@ describe("RegisterPage", () => {
       { timeout: 2000 }
     );
   });
+
+  it("shows the server's registration-closed message and does not navigate", async () => {
+    registerMock.mockRejectedValueOnce(
+      new Error("Public registration is disabled. Contact your organization administrator.")
+    );
+    const user = userEvent.setup();
+    render(<RegisterPage />);
+    await user.type(screen.getByLabelText("Full Name"), "Jane Doe");
+    await user.type(screen.getByLabelText("Email"), "jane@corp.com");
+    await user.type(screen.getByLabelText("Password"), "password123");
+    await user.click(screen.getByRole("button", { name: /Create Account/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Public registration is disabled/i);
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: /accept your invitation/i })).toHaveAttribute(
+      "href",
+      "/accept-invitation"
+    );
+  });
 });
