@@ -1,6 +1,9 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
+    # Docker's default /dev/shm (64 MB) makes parallel index builds (e.g. the HNSW vector
+    # index during a restore) fail with "No space left on device". Verified 2026-12-05.
+    shm_size: ${POSTGRES_SHM_SIZE:-1gb}
     environment:
       POSTGRES_DB: aegisforge
       POSTGRES_USER: aegisforge
@@ -61,6 +64,9 @@ services:
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-deterministic}
       EMBEDDING_DIMENSION: "384"
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      # Distributed tracing (opt-in): OTEL_ENABLED=true plus the observability profile.
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
       # Browser frontend origin(s). The app runs on :3131 in local dev; :3000
       # is kept for the bundled compose frontend service. Without this the
       # default (http://localhost:3000) makes every authenticated browser call
@@ -91,6 +97,9 @@ services:
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-deterministic}
       EMBEDDING_DIMENSION: "384"
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      # Distributed tracing (opt-in): OTEL_ENABLED=true plus the observability profile.
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
       # P2 hardening: each worker exposes its Prometheus registry on this
       # port for the aegisforge-workers scrape job (internal network only,
       # never published to the host). Set to 0 to disable.
@@ -126,6 +135,9 @@ services:
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-deterministic}
       EMBEDDING_DIMENSION: "384"
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      # Distributed tracing (opt-in): OTEL_ENABLED=true plus the observability profile.
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
       # P2 hardening: each worker exposes its Prometheus registry on this
       # port for the aegisforge-workers scrape job (internal network only,
       # never published to the host). Set to 0 to disable.
@@ -176,6 +188,17 @@ services:
       - "18888:18888" # Prometheus exporter (collector metrics)
     volumes:
       - ./observability/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml
+    profiles:
+      - observability
+
+  jaeger:
+    # Trace backend for local/staging verification (in-memory storage: traces are
+    # lost on restart; use a persistent backend in production).
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:16686:16686" # UI and query API, localhost only
     profiles:
       - observability
 

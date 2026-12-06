@@ -18,13 +18,17 @@ dependencies = [
   "redis>=5.0.0",
   "langchain-core>=0.3.0",
   "langgraph>=0.2.0",
-  "python-jose[cryptography]>=3.5.0",
+  # PyJWT replaces python-jose (unmaintained; open key-confusion advisory, no fix).
+  "PyJWT>=2.8,<3",
   "bcrypt>=4.0.0",
   "pydantic-settings>=2.7.0",
   "httpx>=0.27.0",
   "python-dotenv>=1.0.0",
   "python-multipart>=0.0.9",
   "prometheus-client>=0.21.0",
+  # Distributed tracing (OTLP/HTTP export to the collector); off unless OTEL_ENABLED=true.
+  "opentelemetry-sdk>=1.27,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.27,<2",
 ]
 
 [project.optional-dependencies]
@@ -66,7 +70,6 @@ check_untyped_defs = true
 module = [
   "prometheus_client.*",
   "docx.*",
-  "jose.*",
   "redis.*",
 ]
 ignore_missing_imports = true
