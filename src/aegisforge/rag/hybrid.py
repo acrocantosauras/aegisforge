@@ -23,6 +23,7 @@ from typing import Any
 
 from aegisforge.domain.models import RetrievalQuery, RetrievalResult
 from aegisforge.observability.metrics import record_rag_hybrid_retrieval
+from aegisforge.rag.errors import KnowledgeRetrievalError
 from aegisforge.rag.retrieval import RetrievalService
 from aegisforge.rag.vector_store import VectorStore, _tokenize
 
@@ -504,7 +505,10 @@ class HybridRetrievalService:
                 metadata_filter=query.metadata_filter or None,
                 owner_id=query.user_id,
             )
+            policy = getattr(self._semantic, "_policy", None)
             for hit in lexical_hits:
+                if policy is not None and not policy.supports_lexical(query.query, hit.content):
+                    continue  # lexical hit does not actually cover the query terms
                 doc_id = hit.metadata.get("document_id", "")
                 lexical_results.append(
                     RetrievalResult(
@@ -517,6 +521,14 @@ class HybridRetrievalService:
                     )
                 )
         except NotImplementedError:
+            lexical_results = []
+        except KnowledgeRetrievalError as exc:
+            # The lexical leg may degrade only when the semantic leg produced
+            # evidence.  With no semantic results we cannot claim "nothing was
+            # found", so the failure is surfaced instead of becoming an empty result.
+            if not semantic_results:
+                raise
+            logger.warning("Lexical search failed (%s); continuing with semantic results only", exc.kind)
             lexical_results = []
         except Exception as exc:
             logger.warning("Lexical search failed (non-fatal): %s", exc)

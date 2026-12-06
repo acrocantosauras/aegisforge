@@ -237,7 +237,7 @@ def seed_demo_documents(
             owner_id=owner_id,
             settings=settings,
             document_id=document_id,
-            metadata={"demo": True, "demo_slug": document.slug, "category": document.category},
+            metadata={"demo": True, "provenance": "synthetic-demo", "demo_slug": document.slug, "category": document.category},
             vector_store=store,
         )
 
