@@ -164,6 +164,7 @@ jobs:
       - name: PostgreSQL + pgvector integration tests
         env:
           AEGISFORGE_INTEGRATION_TESTS: "true"
+          AEGISFORGE_TEST_INFRA_DISPOSABLE: "true"  # CI service containers are ephemeral
           AEGISFORGE_TEST_DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge
         run: pytest -q tests/integration/test_pgvector_integration.py tests/integration/test_postgres_approval.py
         # NOTE: Real LLM tests remain opt-in (AEGISFORGE_REAL_LLM_TESTS=true)
@@ -198,6 +199,7 @@ jobs:
       - name: Redis integration tests
         env:
           AEGISFORGE_INTEGRATION_TESTS: "true"
+          AEGISFORGE_TEST_INFRA_DISPOSABLE: "true"  # CI service containers are ephemeral
           AEGISFORGE_TEST_REDIS_URL: redis://localhost:6379/0
         run: pytest -q tests/integration/test_redis_integration.py
 
