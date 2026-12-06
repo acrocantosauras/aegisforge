@@ -1,0 +1,12 @@
+# Monthly restore drill: restores the newest backup into a SCRATCH database and verifies it
+# (scripts/backup_restore_verify.sh + scripts/restore_app_check.py). Pair with a .service like
+# aegisforge-backup.service that runs those scripts against a disposable PostgreSQL.
+[Unit]
+Description=Monthly AegisForge restore drill
+
+[Timer]
+OnCalendar=monthly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
