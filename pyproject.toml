@@ -48,7 +48,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]
 markers = [
   "integration: real infrastructure tests (require AEGISFORGE_INTEGRATION_TESTS=true)",

@@ -118,7 +118,7 @@ jobs:
         env:
           POSTGRES_USER: aegisforge
           POSTGRES_PASSWORD: aegisforge
-          POSTGRES_DB: aegisforge
+          POSTGRES_DB: aegisforge_test
         ports:
           - 5432:5432
         options: >-
@@ -126,57 +126,10 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v5
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]'
-
-      - name: Apply database migrations
-        env:
-          DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge
-        run: alembic upgrade head
-
-      - name: Verify pgvector extension
-        env:
-          DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge
-        run: |
-          python -c "
-          import os
-          from sqlalchemy import text
-          from aegisforge.db.session import get_engine
-          engine = get_engine(os.environ['DATABASE_URL'])
-          with engine.connect() as conn:
-              result = conn.execute(text(\"SELECT extname FROM pg_extension WHERE extname = 'vector'\"))
-              row = result.fetchone()
-              assert row is not None, 'pgvector extension not installed'
-              print('pgvector extension: OK')
-          "
-
-      - name: PostgreSQL + pgvector integration tests
-        env:
-          AEGISFORGE_INTEGRATION_TESTS: "true"
-          AEGISFORGE_TEST_INFRA_DISPOSABLE: "true"  # CI service containers are ephemeral
-          AEGISFORGE_TEST_DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge
-        run: pytest -q tests/integration/test_pgvector_integration.py tests/integration/test_postgres_approval.py
-        # NOTE: Real LLM tests remain opt-in (AEGISFORGE_REAL_LLM_TESTS=true)
-        # and are NOT run in CI — they require paid external LLM APIs.
-
-  integration-redis:
-    runs-on: ubuntu-latest
-    services:
       redis:
         image: redis:7
         ports:
-          - 6379:6379
+          - 6390:6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
@@ -196,11 +149,87 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e '.[dev]'
 
+      - name: Apply database migrations
+        env:
+          DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge_test
+        run: alembic upgrade head
+
+      - name: Verify pgvector extension
+        env:
+          DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge_test
+        run: |
+          python -c "
+          import os
+          from sqlalchemy import text
+          from aegisforge.db.session import get_engine
+          engine = get_engine(os.environ['DATABASE_URL'])
+          with engine.connect() as conn:
+              result = conn.execute(text(\"SELECT extname FROM pg_extension WHERE extname = 'vector'\"))
+              row = result.fetchone()
+              assert row is not None, 'pgvector extension not installed'
+              print('pgvector extension: OK')
+          "
+
+      - name: PostgreSQL + pgvector integration tests
+        env:
+          AEGISFORGE_INTEGRATION_TESTS: "true"
+          AEGISFORGE_TEST_INFRA_DISPOSABLE: "true"  # CI service containers are ephemeral
+          AEGISFORGE_TEST_DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge_test
+          AEGISFORGE_TEST_REDIS_URL: redis://127.0.0.1:6390/0
+        run: pytest -q tests/integration/test_pgvector_integration.py tests/integration/test_postgres_approval.py
+        # NOTE: Real LLM tests remain opt-in (AEGISFORGE_REAL_LLM_TESTS=true)
+        # and are NOT run in CI — they require paid external LLM APIs.
+
+  integration-redis:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: aegisforge
+          POSTGRES_PASSWORD: aegisforge
+          POSTGRES_DB: aegisforge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aegisforge"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6390:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+
+      - name: Apply database migrations
+        env:
+          DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge_test
+        run: alembic upgrade head
+
       - name: Redis integration tests
         env:
           AEGISFORGE_INTEGRATION_TESTS: "true"
           AEGISFORGE_TEST_INFRA_DISPOSABLE: "true"  # CI service containers are ephemeral
-          AEGISFORGE_TEST_REDIS_URL: redis://localhost:6379/0
+          AEGISFORGE_TEST_REDIS_URL: redis://127.0.0.1:6390/0
+          AEGISFORGE_TEST_DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge_test
         run: pytest -q tests/integration/test_redis_integration.py
 
   integration-distributed:
