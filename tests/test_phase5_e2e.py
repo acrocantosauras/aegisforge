@@ -101,6 +101,7 @@ def test_production_async_execution_fails_closed_without_redis(monkeypatch) -> N
     monkeypatch.setattr(redis, "from_url", unavailable)
     settings = Settings(
         environment="production",
+        registration_enabled=True,  # test fixture user; production default is closed
         database_url="sqlite:///:memory:",
         redis_url="redis://localhost:6379/0",
         secret_key="phase5-production-test-secret-0123456789abcdef",

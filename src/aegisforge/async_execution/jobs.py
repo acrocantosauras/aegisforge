@@ -51,6 +51,14 @@ _IDEMPOTENCY_PREFIX = "aegisforge:idempotency:"  # String: job_id for dedup
 DEFAULT_VISIBILITY_TIMEOUT = 300  # 5 minutes
 DEFAULT_HEARTBEAT_INTERVAL = 30  # seconds
 DEFAULT_WORKER_TTL = 120  # seconds before worker considered dead
+class JobCancelledError(Exception):
+    """Raised by a job handler when the owning request was cancelled.
+
+    The runtime records the job as CANCELLED (terminal), does not count it as a
+    failure and never retries or requeues it.
+    """
+
+
 DEFAULT_MAX_TRACKED_JOBS = 1000  # bounded in-memory job history per manager
 
 # ---------------------------------------------------------------------------
@@ -1379,6 +1387,17 @@ class JobWorker:
             record_job_duration("completed", time.monotonic() - start_time)
             record_worker_event("completed")
             logger.info("Job %s completed successfully", job.job_id)
+        except JobCancelledError as exc:
+            # Cancelled request: terminal, not a failure, never retried.
+            self._job_manager.update_job_status(
+                job.job_id,
+                ExecutionJobStatus.CANCELLED,
+                error=str(exc) or "cancelled",
+            )
+            job.status = ExecutionJobStatus.CANCELLED
+            record_queue_event("cancelled")
+            record_job_duration("cancelled", time.monotonic() - start_time)
+            logger.info("Job %s cancelled (%s); not executed further", job.job_id, exc)
         except Exception as exc:
             logger.exception("Job %s failed", job.job_id)
             self._job_manager.update_job_status(

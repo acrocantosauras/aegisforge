@@ -96,16 +96,18 @@ def test_knowledge_tool_search_escalation() -> None:
     tool = KnowledgeSearchTool()
     result = tool.execute({"query": "support escalation"})
     assert result.status == "completed"
-    assert result.output["topic"] == "Support Escalation Policy"
+    assert result.output["topic"] == "[SYNTHETIC] Support Escalation Policy"
+    assert result.output["provenance"] == "synthetic-sample"
+    assert result.output["summary"].startswith("SYNTHETIC SAMPLE DATA")
     assert "triaged" in result.output["summary"]
-    assert result.output["source"] == "internal-policy/support-escalation-v2.1"
+    assert result.output["source"] == "synthetic-sample/support-escalation-v2.1"
 
 
 def test_knowledge_tool_search_incident() -> None:
     tool = KnowledgeSearchTool()
     result = tool.execute({"query": "incident response procedure"})
     assert result.status == "completed"
-    assert result.output["topic"] == "Incident Response Procedure"
+    assert result.output["topic"] == "[SYNTHETIC] Incident Response Procedure"
     assert "P1" in result.output["summary"]
 
 
