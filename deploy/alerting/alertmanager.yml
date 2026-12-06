@@ -1,0 +1,25 @@
+# Production Alertmanager configuration (generic webhook receiver).
+# The ONLY thing you must supply is the receiver: put its URL in the file
+#   deploy/alerting/secrets/webhook_url        (single line, no trailing text)
+# which is mounted read-only at /run/secrets/webhook_url. The secret never lives in this file.
+# Any receiver type works (Slack, PagerDuty, email): replace webhook_configs below; see
+# observability/alertmanager.yml.example for commented examples.
+route:
+  receiver: default
+  group_by: ["alertname", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: default
+      repeat_interval: 1h
+receivers:
+  - name: default
+    webhook_configs:
+      - url_file: /run/secrets/webhook_url
+        send_resolved: true
+inhibit_rules:
+  - source_matchers: ['alertname="APIDown"']
+    target_matchers: ['alertname=~"HighAPIErrorRate|HighAPILatencyP95"']
+    equal: []
