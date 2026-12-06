@@ -99,6 +99,20 @@ class BaseAgent(ABC):
         records Prometheus metrics, and converts exceptions into failed
         AgentResults.
         """
+        from aegisforge.observability.otel import set_attributes, start_span
+
+        with start_span("agent.execute", {"agent.type": self.agent_type.value, "agent.name": self.name,
+                                          "aegis.task_id": context.task_id, "aegis.request_id": context.request_id,
+                                          "aegis.organization_id": context.organization_id}) as span:
+            result = self._execute_tracked(input_data, context)
+            set_attributes(span, {"agent.status": result.status.value, "agent.error_count": len(result.errors or [])})
+            if result.status.value in ("failed", "timeout", "denied"):
+                from opentelemetry.trace import Status, StatusCode
+
+                span.set_status(Status(StatusCode.ERROR, result.status.value))
+            return result
+
+    def _execute_tracked(self, input_data: dict[str, Any], context: AgentExecutionContext) -> AgentResult:
         start = time.monotonic()
         try:
             result = self._execute(input_data, context)

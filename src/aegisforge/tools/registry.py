@@ -17,6 +17,13 @@ from aegisforge.tools.health import (
     ToolHealthTracker,
     get_default_tool_health_tracker,
 )
+from aegisforge.tools.side_effects import (
+    REPLAY,
+    UNCERTAIN,
+    SideEffectLedger,
+    compute_key,
+    get_default_ledger,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +54,9 @@ class ToolRegistry:
         health_tracker: ToolHealthTracker | None = None,
         circuit_config: CircuitBreakerConfig | None = None,
         circuit_breaker: ToolCircuitBreaker | None = None,
+        side_effect_ledger: SideEffectLedger | None = None,
     ) -> None:
+        self._ledger = side_effect_ledger
         self._tools: dict[str, BaseTool] = {}
         # Phase 6F: health evidence accumulates process-wide (registries are
         # built per workflow node, but health must persist across them).
@@ -65,6 +74,61 @@ class ToolRegistry:
             self._circuit = ToolCircuitBreaker(circuit_config)
         else:
             self._circuit = get_default_circuit_breaker()
+
+    def _claim_side_effect(self, ledger, tool_name, input_data, context):  # type: ignore[no-untyped-def]
+        """Returns (blocking_result_or_None, key). Fails CLOSED: no ledger, no side effect."""
+        ids = {
+            "organization_id": getattr(context, "organization_id", "") or "",
+            "request_id": getattr(context, "request_id", "") or "",
+            "workflow_id": getattr(context, "workflow_id", "") or "",
+            "task_id": getattr(context, "task_id", "") or "",
+        }
+        if not ids["request_id"] or not ids["organization_id"]:
+            return ToolExecutionResult(
+                status=TStatus.FAILED, tool_name=tool_name, execution_id=_new_execution_id(),
+                error="side_effect_blocked: a side-effecting tool needs an execution context (organization/request) "
+                      "so the call can be made idempotent",
+            ), ""
+        key = compute_key(tool_name=tool_name, input_data=input_data, **ids)
+        try:
+            decision = ledger.begin(key=key, tool_name=tool_name, input_data=input_data, **ids)
+        except Exception:
+            logger.exception("Side-effect ledger unavailable; refusing to run %s", tool_name)
+            return ToolExecutionResult(
+                status=TStatus.FAILED, tool_name=tool_name, execution_id=_new_execution_id(),
+                error="side_effect_blocked: the idempotency ledger is unavailable; the operation was NOT attempted",
+            ), ""
+        if decision.action == REPLAY:
+            logger.info("Idempotent replay of %s (task %s): not executed again", tool_name, ids["task_id"])
+            return ToolExecutionResult(
+                status=TStatus.COMPLETED, output=decision.result or {}, tool_name=tool_name,
+                execution_id=_new_execution_id(),
+            ), ""
+        if decision.action == UNCERTAIN:
+            logger.warning("Side effect of %s (task %s) has an unknown outcome; not re-executing", tool_name, ids["task_id"])
+            return ToolExecutionResult(
+                status=TStatus.FAILED, tool_name=tool_name, execution_id=_new_execution_id(),
+                output={"side_effect_status": "unknown"},
+                error=f"side_effect_uncertain: a previous attempt of {tool_name} ({decision.previous_status}) may "
+                      "already have taken effect, so it was NOT run again. Verify the external system, then resolve "
+                      "the ledger entry.",
+            ), ""
+        meta = getattr(context, "metadata", None)
+        if isinstance(meta, dict):
+            meta["idempotency_key"] = key  # lets a tool pass it to an idempotent downstream API
+        return None, key
+
+    @staticmethod
+    def _record_side_effect_outcome(ledger, key, result):  # type: ignore[no-untyped-def]
+        try:
+            if result.status == TStatus.COMPLETED:
+                ledger.succeeded(key, result.output)
+            elif result.status == TStatus.TIMEOUT:
+                ledger.unknown(key, "timed out; the external effect may or may not have happened")
+            else:
+                ledger.failed(key, result.error or "failed")
+        except Exception:
+            logger.exception("Could not record side-effect outcome for %s; the claim stays 'started' (treated as unknown)", key[:12])
 
     def register(self, tool: BaseTool) -> None:
         """Register a tool.  Raises ValueError on duplicate names."""
@@ -89,6 +153,37 @@ class ToolRegistry:
         return name in self._tools
 
     def execute(
+        self,
+        tool_name: str,
+        input_data: dict[str, Any],
+        granted_permissions: list[str] | None = None,
+        context: Any | None = None,
+    ) -> ToolExecutionResult:
+        """Execute a tool inside a span (identifiers and status only; never arguments or output)."""
+        from aegisforge.observability.otel import set_attributes, set_error, start_span
+
+        tool = self._tools.get(tool_name)
+        definition = tool.definition if tool is not None else None
+        with start_span("tool.execute", {
+            "tool.name": tool_name,
+            "tool.side_effecting": bool(definition and _is_side_effecting(definition)),
+            "aegis.task_id": getattr(context, "task_id", "") or "",
+            "aegis.request_id": getattr(context, "request_id", "") or "",
+        }) as span:
+            try:
+                result = self._execute_untraced(tool_name, input_data, granted_permissions, context)
+            except Exception as exc:
+                set_error(span, exc)
+                raise
+            set_attributes(span, {"tool.status": str(getattr(result.status, "value", result.status)),
+                                  "tool.duration_ms": result.duration_ms})
+            if str(getattr(result.status, "value", result.status)) not in ("completed",):
+                from opentelemetry.trace import Status, StatusCode
+
+                span.set_status(Status(StatusCode.ERROR, str(getattr(result.status, "value", result.status))))
+            return result
+
+    def _execute_untraced(
         self,
         tool_name: str,
         input_data: dict[str, Any],
@@ -155,10 +250,23 @@ class ToolRegistry:
                 execution_id=_new_execution_id(),
             )
 
+        # Side-effect protection (after policy + circuit checks so a rejected call
+        # never leaves a claim behind).  Only tools that can change the outside
+        # world are tracked; read-only tools are untouched.
+        ledger_key = ""
+        ledger = self._ledger if self._ledger is not None else get_default_ledger()
+        if ledger is not None and _is_side_effecting(tool.definition):
+            blocked, ledger_key = self._claim_side_effect(ledger, tool_name, input_data, context)
+            if blocked is not None:
+                return blocked
+
         # Execute with timing + Prometheus instrumentation.  Permissions were
         # already verified above; pass None so BaseTool.execute skips its own
         # (duplicated) permission check.
         result = tool.execute(input_data, None, context=context)
+
+        if ledger_key and ledger is not None:
+            self._record_side_effect_outcome(ledger, ledger_key, result)
 
         # Phase 6F/6G: record real availability evidence (bounded, process-
         # local).  DENIED (permission) outcomes are policy, not health — never
@@ -237,6 +345,10 @@ class ToolRegistry:
         if tool is None:
             return False
         return tool.has_permissions(granted)
+
+
+def _is_side_effecting(definition: ToolDefinition) -> bool:
+    return (not getattr(definition, "read_only", True)) or bool(getattr(definition, "external_side_effect", False))
 
 
 def _new_execution_id() -> str:
