@@ -276,7 +276,7 @@ jobs:
           DATABASE_URL: postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge_test
         run: alembic upgrade head
 
-      - name: Cancellation, side-effect, invitation and vector-error integration tests
+      - name: Cancellation, side-effect, invitation, vector, hybrid-retrieval and worker integration tests
         env:
           AEGISFORGE_INTEGRATION_TESTS: "true"
           AEGISFORGE_TEST_INFRA_DISPOSABLE: "true"  # CI service containers are ephemeral
@@ -288,6 +288,8 @@ jobs:
           tests/integration/test_side_effect_concurrency.py
           tests/integration/test_invitation_concurrency.py
           tests/integration/test_vector_search_errors.py
+          tests/integration/test_pgvector_hybrid_retrieval.py
+          tests/integration/test_worker_mcp_e2e.py
 
   integration-distributed:
     runs-on: ubuntu-latest
