@@ -42,4 +42,4 @@ def list_audit_events_legacy(
         .limit(limit)
         .all()
     )
-    return events
+    return events
