@@ -80,8 +80,33 @@ def test_invitation_token_single_use_and_wrong_token():
     assert _accept(client, tok).status_code == 400
 
 
-def test_concurrent_acceptance_only_one_wins():
-    client, settings = _make_app()
+def _make_file_db_app(tmp_path):
+    """App on a temp-file SQLite database.
+
+    In-memory SQLite uses a single shared connection (StaticPool), so concurrent
+    requests interleave their transactions on it and a loser's rollback can break
+    the winner's commit. A file database gives each thread its own connection and
+    SQLite serializes the writers, which makes a real race deterministic.
+    """
+    from fastapi.testclient import TestClient
+
+    from aegisforge.app import create_app
+    from aegisforge.config import Settings
+    from aegisforge.db.models import Base
+    from aegisforge.db.session import get_engine
+
+    get_engine.cache_clear()
+    settings = Settings(
+        database_url=f"sqlite:///{(tmp_path / 'race.db').as_posix()}",
+        secret_key="test-secret",
+        environment="test",
+    )
+    Base.metadata.create_all(bind=get_engine(settings.database_url))
+    return TestClient(create_app(settings=settings)), settings
+
+
+def test_concurrent_acceptance_only_one_wins(tmp_path):
+    client, settings = _make_file_db_app(tmp_path)
     platform = _user(client, settings, "root@platform.com", "Root", role="platform_admin", organization_id="platform")
     tok = client.post("/api/v1/organizations", json={"name": "A", "owner_email": "o@a.com"}, headers=_h(platform)).json()["owner_invitation"]["token"]
     codes: list[int] = []
