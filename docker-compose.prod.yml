@@ -20,7 +20,10 @@
 
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a  # pinned 2026-12-05
+    # Docker's default /dev/shm (64 MB) makes parallel index builds (e.g. the HNSW vector
+    # index during a restore) fail with "No space left on device". Verified 2026-12-05.
+    shm_size: ${POSTGRES_SHM_SIZE:-1gb}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-aegisforge}
       POSTGRES_USER: ${POSTGRES_USER:-aegisforge}
@@ -36,7 +39,7 @@ services:
     # No ports: reachable only from the internal compose network.
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2  # pinned 2026-12-05
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     command:

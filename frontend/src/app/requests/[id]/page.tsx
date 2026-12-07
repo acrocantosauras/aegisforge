@@ -44,7 +44,7 @@ function statusBadge(status: string) {
   );
 }
 
-function agentGlyph(agentType: string): string {
+function agentGlyph(agentType: string | undefined): string {
   switch (agentType) {
     case "planner":
       return "◈";
@@ -410,7 +410,7 @@ export default function RequestDetailPage() {
   // Dependency-wave layout (same algorithm the backend planner uses).
   const waves = useMemo(() => {
     const waveOf = (t: WorkflowTask, map: Map<string, WorkflowTask>): number => {
-      if (t.dependencies.length === 0) return 0;
+      if (!t.dependencies || t.dependencies.length === 0) return 0;
       return (
         1 +
         Math.max(
@@ -483,9 +483,9 @@ export default function RequestDetailPage() {
     for (const t of ordered) {
       steps.push({
         key: t.task_id,
-        label: `${t.agent_type.toUpperCase()} · ${taskStatus(t.status).label}`,
+        label: `${(t.agent_type ?? "agent").toUpperCase()} · ${taskStatus(t.status).label}`,
         sub:
-          t.description.length > 70 ? `${t.description.slice(0, 70)}…` : t.description,
+          (t.description ?? "").length > 70 ? `${(t.description ?? "").slice(0, 70)}…` : t.description ?? "",
         cls: timelineClass(t.status),
         time: t.duration_ms != null ? formatDuration(t.duration_ms) : "",
       });
@@ -587,9 +587,9 @@ export default function RequestDetailPage() {
                       onClick={() => setSelectedTask(t.task_id)}
                     >
                       <span className="mono">{t.agent_type}</span>
-                      <span className="ab-desc">{t.description.slice(0, 90)}</span>
-                      {t.errors[0] && (
-                        <span className="ab-err">{t.errors[0].slice(0, 160)}</span>
+                      <span className="ab-desc">{(t.description ?? "").slice(0, 90)}</span>
+                      {(t.errors ?? [])[0] && (
+                        <span className="ab-err">{(t.errors ?? [])[0].slice(0, 160)}</span>
                       )}
                     </button>
                   </li>
@@ -631,7 +631,7 @@ export default function RequestDetailPage() {
                       onClick={() => setSelectedTask(t.task_id)}
                     >
                       <span className="mono">{t.agent_type}</span>
-                      <span className="ab-desc">{t.description.slice(0, 90)}</span>
+                      <span className="ab-desc">{(t.description ?? "").slice(0, 90)}</span>
                     </button>
                   </li>
                 ))}
@@ -688,15 +688,15 @@ export default function RequestDetailPage() {
                             {statusBadge(t.status)}
                           </div>
                           <p className="task-node-desc">
-                            {t.description.length > 110
-                              ? `${t.description.slice(0, 110)}…`
-                              : t.description}
+                            {(t.description ?? "").length > 110
+                              ? `${(t.description ?? "").slice(0, 110)}…`
+                              : t.description ?? ""}
                           </p>
                           <div className="task-node-meta">
                             <span>⏱ {formatDuration(t.duration_ms)}</span>
-                            {t.retries > 0 && <span className="hot">↻ {t.retries}</span>}
-                            {t.tools_used.length > 0 && <span>🛠 {t.tools_used.length}</span>}
-                            {t.evidence_count > 0 && <span>▤ {t.evidence_count}</span>}
+                            {(t.retries ?? 0) > 0 && <span className="hot">↻ {t.retries}</span>}
+                            {(t.tools_used ?? []).length > 0 && <span>🛠 {(t.tools_used ?? []).length}</span>}
+                            {(t.evidence_count ?? 0) > 0 && <span>▤ {t.evidence_count}</span>}
                             {t.approval_required && (
                               <span className="hot">⚑ approval</span>
                             )}
@@ -754,7 +754,7 @@ export default function RequestDetailPage() {
             <div className="exec-split" style={{ marginBottom: 16 }}>
               <div className="card detail-card">
                 <div className="card-header">
-                  <h2>{selected.description.slice(0, 60)}</h2>
+                  <h2>{(selected.description ?? "").slice(0, 60)}</h2>
                   {statusBadge(selected.status)}
                 </div>
                 <dl className="kv">
@@ -766,7 +766,7 @@ export default function RequestDetailPage() {
                   <dd className="mono">{selected.retries}</dd>
                   <dt>Tools</dt>
                   <dd>
-                    {selected.tools_used.length > 0 ? (
+                    {(selected.tools_used ?? []).length > 0 ? (
                       <table className="tool-activity">
                         <thead>
                           <tr>
@@ -779,7 +779,7 @@ export default function RequestDetailPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {selected.tools_used.map((name) => {
+                          {(selected.tools_used ?? []).map((name) => {
                             const info = toolCatalog[name];
                             const mcp = mcpByTool[name];
                             return (
@@ -825,8 +825,8 @@ export default function RequestDetailPage() {
                   <dd className="mono">{selected.evidence_count} sources</dd>
                   <dt>Depends on</dt>
                   <dd className="mono">
-                    {selected.dependencies.length > 0
-                      ? `${selected.dependencies.length} upstream task(s)`
+                    {(selected.dependencies ?? []).length > 0
+                      ? `${(selected.dependencies ?? []).length} upstream task(s)`
                       : "none (entry task)"}
                   </dd>
                 </dl>
@@ -838,10 +838,9 @@ export default function RequestDetailPage() {
                     </p>
                   </>
                 )}
-                {selected.errors.length > 0 && (
+                {(selected.errors ?? []).length > 0 && (
                   <>
-                    <hr className="divider" />
-                    {selected.errors.map((e, i) => (
+                    <hr className="divider" />                     {(selected.errors ?? []).map((e, i) => (
                       <p key={i} className="t-caption text-error" style={{ marginBottom: 4 }}>
                         {e.slice(0, 200)}
                       </p>

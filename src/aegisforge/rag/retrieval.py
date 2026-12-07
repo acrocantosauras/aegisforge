@@ -10,6 +10,7 @@ import logging
 from aegisforge.domain.models import RetrievalQuery, RetrievalResult
 from aegisforge.observability.metrics import track_rag_retrieval
 from aegisforge.rag.embeddings import EmbeddingProvider
+from aegisforge.rag.relevance import AnswerabilityPolicy
 from aegisforge.rag.vector_store import VectorStore
 
 logger = logging.getLogger(__name__)
@@ -25,11 +26,33 @@ class RetrievalService:
         self,
         embedding_provider: EmbeddingProvider,
         vector_store: VectorStore,
+        policy: AnswerabilityPolicy | None = None,
     ) -> None:
         self._embedding_provider = embedding_provider
         self._vector_store = vector_store
+        # Optional evidence gate. None keeps the legacy behaviour (the caller's
+        # similarity_threshold alone decides what is returned).
+        self._policy = policy
 
     def retrieve(
+        self,
+        query: RetrievalQuery,
+    ) -> list[RetrievalResult]:
+        """Retrieve relevant chunks for a query (inside a span: counts and error kind only)."""
+        from aegisforge.observability.otel import set_attributes, set_error, start_span
+
+        with start_span("rag.retrieve", {"rag.top_k": query.top_k, "aegis.organization_id": query.organization_id,
+                                         "rag.gated": bool(self._policy and self._policy.enabled)}) as span:
+            try:
+                results = self._retrieve(query)
+            except Exception as exc:
+                set_error(span, exc)
+                set_attributes(span, {"rag.error_kind": getattr(exc, "kind", "")})
+                raise
+            set_attributes(span, {"rag.result_count": len(results)})
+            return results
+
+    def _retrieve(
         self,
         query: RetrievalQuery,
     ) -> list[RetrievalResult]:
@@ -48,14 +71,23 @@ class RetrievalService:
             # The owner predicate mirrors REST document authorization: within
             # a shared organization, a user must never read another user's
             # private chunks (P0 regression fix).
+            gated = self._policy is not None and self._policy.enabled
             search_results = self._vector_store.search(
                 query_embedding=query_embedding,
                 top_k=query.top_k,
                 organization_id=query.organization_id,
                 metadata_filter=query.metadata_filter or None,
-                similarity_threshold=query.similarity_threshold,
+                # With an answerability policy the policy decides relevance (vector
+                # score OR term coverage); the store must not pre-filter by a score
+                # that was never calibrated for this embedding model.
+                similarity_threshold=0.0 if gated else query.similarity_threshold,
                 owner_id=query.user_id,
             )
+            if gated:
+                assert self._policy is not None
+                search_results = [
+                    sr for sr in search_results if self._policy.supports(query.query, sr.content, sr.score)
+                ]
 
             # Convert to domain model
             results: list[RetrievalResult] = []

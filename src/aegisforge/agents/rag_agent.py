@@ -15,6 +15,7 @@ from aegisforge.domain.models import (
     AgentResult,
     AgentType,
 )
+from aegisforge.rag.errors import KnowledgeRetrievalError
 from aegisforge.rag.retrieval import RetrievalService
 
 logger = logging.getLogger(__name__)
@@ -91,8 +92,36 @@ class RAGAgent(BaseAgent):
             similarity_threshold=similarity_threshold,
         )
 
-        # Retrieve authorized content
-        retrieval_results = self._retrieval_service.retrieve(retrieval_query)
+        # Retrieve authorized content.  A failed retrieval is reported as a failed
+        # task with a typed reason; it is never reported as "no results found".
+        try:
+            retrieval_results = self._retrieval_service.retrieve(retrieval_query)
+        except KnowledgeRetrievalError as exc:
+            logger.error("Knowledge retrieval %s for task query (org=%s)", exc.kind, context.organization_id)
+            retrieval_status = "unavailable" if exc.kind in ("unavailable", "timeout") else "failed"
+            return AgentResult(
+                agent_name=self.name,
+                agent_type=self.agent_type,
+                status=AgentExecutionStatus.FAILED,
+                summary=(
+                    "Knowledge retrieval was unavailable; enterprise knowledge could not be searched."
+                    if retrieval_status == "unavailable"
+                    else "Knowledge retrieval failed; enterprise knowledge could not be searched."
+                ),
+                result={
+                    "query": query,
+                    "answer": "",
+                    "citations": [],
+                    "context_available": False,
+                    "retrieval_status": retrieval_status,
+                    "retrieval_error_kind": exc.kind,
+                    "retrieval_count": 0,
+                },
+                evidence=[],
+                errors=[f"knowledge_retrieval_{exc.kind}: {exc}"],
+                confidence=0.0,
+                tool_calls=[],
+            )
 
         # Build final grounded context from the retrieval service.
         # Hybrid retrieval adapters may already perform reranking and context
@@ -111,6 +140,8 @@ class RAGAgent(BaseAgent):
                 "chunk_id": result.chunk_id,
                 "document_id": result.document_id,
                 "source": result.source,
+                "provenance": result.metadata.get("provenance")
+                or ("synthetic-demo" if result.metadata.get("demo") else "organization-document"),
                 "score": result.score,
                 "snippet": result.content[:200] + "..." if len(result.content) > 200 else result.content,
             }
@@ -132,6 +163,7 @@ class RAGAgent(BaseAgent):
                     "answer": "Insufficient context available to answer this question.",
                     "citations": [],
                     "context_available": False,
+                    "retrieval_status": "no_results",
                     "retrieval_count": 0,
                 },
                 evidence=[],
@@ -169,6 +201,7 @@ class RAGAgent(BaseAgent):
                 "answer": "\n".join(answer_parts),
                 "citations": citations,
                 "context_available": True,
+                "retrieval_status": "ok",
                 "retrieval_count": len(retrieval_results),
                 "grounded_context_preview": context_text[:500] if context_text else "",
             },

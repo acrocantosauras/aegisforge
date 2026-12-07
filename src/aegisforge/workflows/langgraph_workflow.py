@@ -189,6 +189,12 @@ class _WorkflowContext:
         self.approval_service: Any | None = None
         self.tracer: Tracer | None = None
         self.mcp_lifecycle: Any | None = None
+        # Phase 6G: allow test/inline code to attach ad-hoc execution metadata
+        # without widening the public workflow dependency surface.
+        self.request_id: str | None = None
+        self.workflow_id: str | None = None
+        # Returns True when the owning request has been cancelled.
+        self.cancel_check: Any | None = None
 
     def reset(self) -> None:
         if self.mcp_lifecycle is not None:
@@ -203,6 +209,9 @@ class _WorkflowContext:
         self.approval_service = None
         self.tracer = None
         self.mcp_lifecycle = None
+        self.request_id = None
+        self.workflow_id = None
+        self.cancel_check = None
 
 
 _ctx = _WorkflowContext()
@@ -655,6 +664,7 @@ def multi_agent_execute_node(state: dict[str, Any]) -> dict[str, Any]:
         checkpoint_callback=_checkpoint,
         audit_callback=_audit,
         tracer=_current_context().tracer,
+        cancel_check=_current_context().cancel_check,
     )
 
     try:
@@ -675,6 +685,15 @@ def multi_agent_execute_node(state: dict[str, Any]) -> dict[str, Any]:
             state,
             status=RequestStatus.FAILED.value,
             errors=list(state.get("errors", [])) + [f"Multi-agent execution error: {exc}"],
+            audit_events=list(state.get("audit_events", [])) + collected_audit,
+        )
+
+    if outcome.status == RequestStatus.CANCELLED:
+        return _copy_state(
+            state,
+            status=RequestStatus.CANCELLED.value,
+            task_records=outcome.record_dicts,
+            errors=list(state.get("errors", [])) + outcome.errors,
             audit_events=list(state.get("audit_events", [])) + collected_audit,
         )
 
@@ -1109,15 +1128,48 @@ def should_continue(state: dict[str, Any]) -> str:
     return "end"
 
 
+def _is_cancelled() -> bool:
+    check = _current_context().cancel_check
+    if check is None:
+        return False
+    try:
+        return bool(check())
+    except Exception:
+        logger.warning("Cancellation check failed; continuing", exc_info=True)
+        return False
+
+
+def _cancelled_state(state: dict[str, Any]) -> dict[str, Any]:
+    errors = list(state.get("errors", []))
+    if "Workflow cancelled" not in errors:
+        errors.append("Workflow cancelled")
+    return {**state, "status": RequestStatus.CANCELLED.value, "errors": errors}
+
+
 def _traced_node(fn: Any, name: str) -> Any:
     """Wrap a graph node with an OpenTelemetry-style trace span."""
 
     def wrapped(state: dict[str, Any]) -> dict[str, Any]:
-        tracer = _current_context().tracer
-        if tracer is None:
-            return fn(state)
-        with tracer.span(name):
-            return fn(state)
+        # Cancellation boundary: no graph node starts for a cancelled request.
+        if _is_cancelled():
+            return _cancelled_state(state)
+        from aegisforge.observability.otel import set_attributes, set_error, start_span
+
+        with start_span(f"workflow.node {name}", {"workflow.node": name,
+                                                  "aegis.request_id": str(state.get("request_id", "")),
+                                                  "aegis.workflow_id": str(state.get("workflow_id", ""))}) as span:
+            try:
+                tracer = _current_context().tracer
+                if tracer is None:
+                    result = fn(state)
+                else:
+                    with tracer.span(name):
+                        result = fn(state)
+                set_attributes(span, {"workflow.status": str(result.get("status", "")) if isinstance(result, dict) else ""})
+                return result
+            except Exception as exc:
+                set_error(span, exc)
+                raise
 
     wrapped.__name__ = f"{name}_traced"
     return wrapped
@@ -1130,7 +1182,10 @@ def route_after_execute(state: dict[str, Any]) -> str:
     the workflow must END at the pause — flowing into ``evaluate`` would
     overwrite the ACTION_REQUIRES_APPROVAL status with a terminal failure.
     """
-    if state.get("status") == RequestStatus.ACTION_REQUIRES_APPROVAL.value:
+    if state.get("status") in (
+        RequestStatus.ACTION_REQUIRES_APPROVAL.value,
+        RequestStatus.CANCELLED.value,
+    ):
         return "end"
     return "evaluate"
 
@@ -1242,6 +1297,7 @@ def execute_workflow(
     approval_service: Any | None = None,
     job_id: str = "",
     trace_id: str = "",
+    cancel_check: Any | None = None,
 ) -> dict[str, Any]:
     """Execute the full workflow and return the final state.
 
@@ -1273,6 +1329,7 @@ def execute_workflow(
     exec_ctx.critic = LLMCritic(model_provider=model_provider) if model_provider else None
     exec_ctx.approval_service = approval_service
     exec_ctx.tracer = Tracer(request_id=request_id, workflow_id=workflow_id)
+    exec_ctx.cancel_check = cancel_check
     if trace_id:
         exec_ctx.tracer.context.request_id = trace_id
     _ctx.model_provider = model_provider

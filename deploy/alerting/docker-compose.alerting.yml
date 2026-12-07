@@ -1,0 +1,25 @@
+# Optional overlay: adds Alertmanager. Use with the compose file that runs Prometheus, e.g.
+#   docker compose -f docker-compose.yml -f deploy/alerting/docker-compose.alerting.yml --profile observability up -d
+# Then add to observability/prometheus.yml (top level) and reload Prometheus:
+#   alerting:
+#     alertmanagers:
+#       - static_configs:
+#           - targets: ["alertmanager:9093"]
+# Prerequisite: deploy/alerting/secrets/webhook_url exists (see alertmanager.yml).
+services:
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=:9093
+    volumes:
+      - ./deploy/alerting/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./deploy/alerting/secrets/webhook_url:/run/secrets/webhook_url:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"   # UI/API on loopback only
+    profiles: ["observability"]
+volumes:
+  alertmanager-data:

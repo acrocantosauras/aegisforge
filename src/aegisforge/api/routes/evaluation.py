@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from aegisforge.auth.roles import is_org_privileged
 from aegisforge.db.models import UserModel
 from aegisforge.db.session import get_db
 from aegisforge.observability.tracing import get_metrics_collector
@@ -52,9 +53,22 @@ def get_metrics_summary(
     db: Session = Depends(get_db),
     user: UserModel = Depends(get_current_user),
 ) -> MetricsSummary:
-    """Get aggregate evaluation metrics."""
+    """Get aggregate evaluation metrics for the caller's authorized requests.
+
+    SECURITY: the in-process collector holds every tenant's records, so the
+    aggregation is restricted to request ids the caller owns (org + owner;
+    admin/manager see their whole organization).  Never aggregate unscoped.
+    """
+    from aegisforge.db.models import RequestModel
+
+    query = db.query(RequestModel.id).filter(
+        RequestModel.organization_id == user.organization_id
+    )
+    if not is_org_privileged(user.role):
+        query = query.filter(RequestModel.requested_by == user.id)
+    allowed = {row[0] for row in query.all()}
     collector = get_metrics_collector()
-    summary = collector.get_summary()
+    summary = collector.get_summary(allowed)
     return MetricsSummary(**summary)
 
 

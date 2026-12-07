@@ -1,0 +1,11 @@
+# Every 6 hours (RPO target <= 6h for logical backups) with jitter; catches up after downtime.
+[Unit]
+Description=Schedule AegisForge PostgreSQL backups
+
+[Timer]
+OnCalendar=*-*-* 00/6:15:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

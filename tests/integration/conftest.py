@@ -7,7 +7,7 @@ postgres redis). They are never part of the default unit test run.
 from __future__ import annotations
 
 import os
-from urllib.parse import quote
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -15,36 +15,66 @@ from aegisforge.db.session import get_engine
 
 REQUIRE_REAL = os.environ.get("AEGISFORGE_INTEGRATION_TESTS", "").lower() == "true"
 
+
+def _redis_target(url: str) -> tuple[str, int, str]:
+    parsed = urlsplit(url)
+    return (parsed.hostname or "", parsed.port or 6379, parsed.path or "/0")
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Require explicit disposable services before destructive integration tests."""
+    if not REQUIRE_REAL:
+        return
+
+    database_url = os.environ.get("AEGISFORGE_TEST_DATABASE_URL", "")
+    redis_url = os.environ.get("AEGISFORGE_TEST_REDIS_URL", "")
+    if os.environ.get("AEGISFORGE_TEST_INFRA_DISPOSABLE", "").lower() != "true":
+        raise pytest.UsageError(
+            "Real integration tests can truncate PostgreSQL tables and clear Redis keys. "
+            "Set AEGISFORGE_TEST_INFRA_DISPOSABLE=true only for disposable test services."
+        )
+    if not database_url or not redis_url:
+        raise pytest.UsageError(
+            "Set explicit AEGISFORGE_TEST_DATABASE_URL and "
+            "AEGISFORGE_TEST_REDIS_URL for real integration tests."
+        )
+
+    database_name = urlsplit(database_url).path.rstrip("/").rsplit("/", 1)[-1]
+    if "test" not in database_name.lower():
+        raise pytest.UsageError(
+            "AEGISFORGE_TEST_DATABASE_URL must target a database whose name includes 'test'."
+        )
+    live_database_url = os.environ.get(
+        "DATABASE_URL",
+        "postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge",
+    )
+    if database_url == live_database_url:
+        raise pytest.UsageError("The integration test database must not equal DATABASE_URL.")
+
+    live_redis_urls = {
+        os.environ.get("REDIS_URL", ""),
+        "redis://localhost:6379/0",
+    }
+    if any(url and _redis_target(redis_url) == _redis_target(url) for url in live_redis_urls):
+        raise pytest.UsageError(
+            "The integration test Redis target must be separate from the application Redis."
+        )
+
 requires_infra = pytest.mark.skipif(
     not REQUIRE_REAL,
     reason="Real infrastructure tests require AEGISFORGE_INTEGRATION_TESTS=true",
 )
 
-PG_URL = os.environ.get(
-    "AEGISFORGE_TEST_DATABASE_URL",
-    "postgresql+psycopg://aegisforge:aegisforge@localhost:5432/aegisforge",
-)
+PG_URL = os.environ.get("AEGISFORGE_TEST_DATABASE_URL", "")
 
 
 def _resolve_test_redis_url() -> str:
     """Resolve the Redis URL for integration tests without echoing secrets.
 
-    Precedence:
-    1. AEGISFORGE_TEST_REDIS_URL — explicit test override, used exactly as-is.
-    2. REDIS_URL — shared environment URL (as used by docker compose services).
-    3. REDIS_PASSWORD — build an authenticated localhost URL (URL-encoded).
-    4. Unauthenticated localhost fallback for plain local development Redis.
+    The destructive integration fixture requires a dedicated endpoint; it
+    never falls back to the application's Redis URL or localhost default.
     """
-    explicit = os.environ.get("AEGISFORGE_TEST_REDIS_URL", "")
-    if explicit:
-        return explicit
-    shared = os.environ.get("REDIS_URL", "")
-    if shared:
-        return shared
-    password = os.environ.get("REDIS_PASSWORD", "")
-    if password:
-        return f"redis://:{quote(password, safe='')}@localhost:6379/0"
-    return "redis://localhost:6379/0"
+    return os.environ.get("AEGISFORGE_TEST_REDIS_URL", "")
 
 
 REDIS_URL = _resolve_test_redis_url()

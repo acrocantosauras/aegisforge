@@ -34,6 +34,7 @@ def _build_dependencies(settings: Settings | None = None):  # type: ignore[no-un
     try:
         from aegisforge.db.session import get_session_factory as _gsf
         from aegisforge.rag.embeddings import get_embedding_provider
+        from aegisforge.rag.relevance import policy_from_settings
         from aegisforge.rag.retrieval import RetrievalService
         from aegisforge.rag.vector_store import get_vector_store
 
@@ -52,6 +53,7 @@ def _build_dependencies(settings: Settings | None = None):  # type: ignore[no-un
         retrieval_service = RetrievalService(
             embedding_provider=embedding_provider,
             vector_store=vector_store,
+            policy=policy_from_settings(settings),
         )
         if settings.rag_hybrid_enabled:
             from aegisforge.rag.hybrid import build_hybrid_retrieval_adapter
@@ -102,6 +104,23 @@ def _create_execution_job_record(
     )
     db.commit()
     return job_id
+
+
+def _make_cancel_check(settings: Any, request_id: str) -> Any:
+    """Build a cancellation probe that reads the request status in its own session."""
+    from aegisforge.db.session import get_session_factory
+    from aegisforge.services.request_service import is_request_cancelled
+
+    factory = get_session_factory(settings)
+
+    def check() -> bool:
+        probe = factory()
+        try:
+            return is_request_cancelled(probe, request_id)
+        finally:
+            probe.close()
+
+    return check
 
 
 def execute_request(
@@ -175,6 +194,10 @@ def execute_request(
         organization_id=organization_id,
         store=checkpoint_store,
     )
+    from aegisforge.db.session import get_session_factory
+    from aegisforge.tools.side_effects import configure_default_ledger
+
+    configure_default_ledger(get_session_factory(settings))  # idempotent, duplicate-safe side effects
 
     try:
         # Execute the LangGraph workflow with all dependencies
@@ -189,7 +212,40 @@ def execute_request(
             retrieval_service=retrieval_service,
             approval_service=approval_service,
             job_id=job_id,
+            cancel_check=_make_cancel_check(settings, request_id),
         )
+
+        if final_state.get("status") == RequestStatus.CANCELLED.value:
+            # Observed at a workflow boundary: record it and stop. The request
+            # stays cancelled (cancellation is sticky) and nothing is persisted
+            # as a result.
+            from aegisforge.tools.side_effects import SideEffectLedger, describe_side_effects
+
+            try:
+                effects = SideEffectLedger(get_session_factory(settings)).summary_for_request(request_id, organization_id)
+            except Exception:
+                effects = []
+            effects_note = describe_side_effects(effects)
+            record_audit_event(
+                db,
+                organization_id=organization_id,
+                actor_id=user_id,
+                action="workflow.cancelled",
+                resource_type="request",
+                resource_id=request_id,
+                outcome="cancelled",
+                metadata={"stage": "during_execution", "workflow_id": workflow_id, "side_effects": effects,
+                          "side_effects_note": effects_note},
+                request_id=request_id,
+            )
+            return {
+                "request_id": request_id,
+                "workflow_id": workflow_id,
+                "job_id": job_id,
+                "status": RequestStatus.CANCELLED.value,
+                "final_result": {},
+                "errors": [*final_state.get("errors", []), effects_note],
+            }
 
         # Persist agent executions
         _persist_agent_executions(db, request_id, final_state)
@@ -294,6 +350,8 @@ def _update_job_record(db: Session, job_id: str, final_state: dict[str, Any]) ->
     job_model = db.query(ExecutionJobModel).filter(ExecutionJobModel.id == job_id).first()
     if job_model is None:
         return
+    if job_model.status == "cancelled":
+        return  # cancellation is terminal; a late writer must not overwrite it
     final_status = final_state.get("status", "failed")
     if final_status == RequestStatus.ACTION_REQUIRES_APPROVAL.value:
         job_model.status = "waiting_for_approval"
@@ -359,6 +417,27 @@ def resume_request_after_approval(
             "final_result": {},
         }
 
+    # A cancelled request is never resumed, even if its approval is granted.
+    if _make_cancel_check(settings, request_id)():
+        record_audit_event(
+            db,
+            organization_id=organization_id,
+            actor_id=reviewer_id,
+            action="workflow.cancelled",
+            resource_type="request",
+            resource_id=request_id,
+            outcome="cancelled",
+            metadata={"stage": "before_resume", "workflow_id": workflow_id},
+            request_id=request_id,
+        )
+        return {
+            "request_id": request_id,
+            "workflow_id": workflow_id,
+            "status": RequestStatus.CANCELLED.value,
+            "errors": ["Request was cancelled; workflow not resumed"],
+            "final_result": {},
+        }
+
     model_provider, retrieval_service = _build_dependencies(settings)
     approval_service = ApprovalService(
         session_factory=lambda: db,
@@ -384,6 +463,7 @@ def resume_request_after_approval(
         retrieval_service=retrieval_service,
         approval_service=approval_service,
         job_id="",
+        cancel_check=_make_cancel_check(settings, request_id),
     )
 
     _persist_agent_executions(db, request_id, final_state)

@@ -10,7 +10,8 @@ from aegisforge.config import Settings, get_settings
 from aegisforge.db.models import UserModel
 from aegisforge.db.session import get_db
 from aegisforge.observability.metrics import record_queue_event, set_queue_depth
-from aegisforge.services.auth_service import get_current_user
+from aegisforge.observability.otel import inject_context
+from aegisforge.services.auth_service import require_writer
 from aegisforge.services.execution_service import execute_request
 
 router = APIRouter(prefix="/execution", tags=["execution"])
@@ -44,7 +45,7 @@ class AsyncExecutionResponse(BaseModel):
 def execute_request_route(
     request_id: str,
     db: Session = Depends(get_db),
-    user: UserModel = Depends(get_current_user),
+    user: UserModel = Depends(require_writer),
     settings: Settings = Depends(get_settings),
 ) -> dict:
     """Execute the full workflow for a request (synchronous).
@@ -69,6 +70,8 @@ def execute_request_route(
     )
     if request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
+    if request.status == "cancelled":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Request was cancelled")
 
     try:
         result = execute_request(
@@ -103,7 +106,7 @@ def execute_request_async(
     request_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: UserModel = Depends(get_current_user),
+    user: UserModel = Depends(require_writer),
     settings: Settings = Depends(get_settings),
 ) -> dict:
     """Execute the full workflow for a request (asynchronous).
@@ -132,6 +135,8 @@ def execute_request_async(
     )
     if request_row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
+    if request_row.status == "cancelled":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Request was cancelled")
 
     workflow_id = f"wf-{uuid.uuid4().hex[:12]}"
 
@@ -189,6 +194,7 @@ def execute_request_async(
         status=ExecutionJobStatus.QUEUED,
         max_retries=settings.job_max_retries,
         trace_id=trace_id,
+        trace_context=inject_context(),
     )
     job_manager._jobs[job_id] = job
     if not queue.enqueue(job):

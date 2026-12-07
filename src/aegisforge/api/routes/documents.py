@@ -18,7 +18,7 @@ from aegisforge.security.validation import (
     sanitize_filename,
     validate_document_upload,
 )
-from aegisforge.services.auth_service import get_current_user
+from aegisforge.services.auth_service import get_current_user, require_writer
 from aegisforge.services.document_service import (
     build_vector_store,
     ingest_and_store_document,
@@ -63,7 +63,7 @@ async def upload_document(
     file: UploadFile = File(...),
     title: str = "",
     db: Session = Depends(get_db),
-    user: UserModel = Depends(get_current_user),
+    user: UserModel = Depends(require_writer),
     settings: Settings = Depends(get_settings),
 ) -> DocumentUploadResponse:
     """Upload and ingest a document."""
@@ -163,7 +163,7 @@ def get_document(
 def delete_document(
     document_id: str,
     db: Session = Depends(get_db),
-    user: UserModel = Depends(get_current_user),
+    user: UserModel = Depends(require_writer),
     settings: Settings = Depends(get_settings),
 ) -> None:
     """Delete a document and its chunks (org + owner scoped)."""

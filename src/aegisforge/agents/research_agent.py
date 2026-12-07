@@ -99,6 +99,10 @@ class ResearchAgent(BaseAgent):
         output = exec_result.output
         summary = output.get("summary", "Research completed.")
         source = output.get("source", "unknown")
+        provenance = output.get("provenance", "")
+        # "no-match" / "disabled" results are NOT evidence: no citation, no confidence.
+        has_evidence = bool(source) and source not in ("unknown", "knowledge.search/no-match", "knowledge.search/disabled")
+        confidence = 0.0 if not has_evidence else (0.3 if provenance == "synthetic-sample" else 0.85)
 
         return AgentResult(
             agent_name=self.name,
@@ -111,8 +115,14 @@ class ResearchAgent(BaseAgent):
                 "topic": output.get("topic", ""),
                 "source": source,
                 "last_reviewed": output.get("last_reviewed", ""),
+                "provenance": provenance,
+                "evidence_found": has_evidence,
             },
-            evidence=[{"source": source, "topic": output.get("topic", "")}],
+            evidence=(
+                [{"source": source, "topic": output.get("topic", ""), "provenance": provenance}]
+                if has_evidence
+                else []
+            ),
             tool_calls=[tool_call.model_dump()],
-            confidence=0.85,
+            confidence=confidence,
         )

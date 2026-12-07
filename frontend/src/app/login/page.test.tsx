@@ -41,9 +41,9 @@ describe("LoginPage", () => {
   it("switches to registration and shows the full-name field", async () => {
     const user = userEvent.setup();
     render(<LoginPage />);
-    await user.click(screen.getByRole("button", { name: "Register" }));
+    await user.click(screen.getByRole("button", { name: /Register|create account|sign up/i }));
     expect(screen.getByLabelText("Full Name")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create Account" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Create Account/i })).toBeInTheDocument();
   });
 
   it("submits credentials and navigates to the dashboard", async () => {
@@ -74,14 +74,12 @@ describe("LoginPage", () => {
       expect(screen.getByText("Invalid credentials")).toBeInTheDocument();
     });
     expect(pushMock).not.toHaveBeenCalled();
-  });
-
-  it("registers a new account and navigates", async () => {
+  });  it("registers a new account and navigates to the workspace", async () => {
     registerMock.mockResolvedValue({ access_token: "t" });
     const user = userEvent.setup();
     render(<LoginPage />);
 
-    await user.click(screen.getByRole("button", { name: "Register" }));
+    await user.click(screen.getByRole("button", { name: /Register|create account|sign up/i }));
     await user.type(screen.getByLabelText("Full Name"), "Jane Doe");
     await user.type(screen.getByLabelText("Email"), "jane@corp.com");
     await user.type(screen.getByLabelText("Password"), "password123");
@@ -91,5 +89,14 @@ describe("LoginPage", () => {
       expect(registerMock).toHaveBeenCalledWith("jane@corp.com", "password123", "Jane Doe");
       expect(pushMock).toHaveBeenCalledWith("/dashboard");
     });
+  });
+
+  it("links to the standalone registration page from the sign-in form", () => {
+    render(<LoginPage />);
+
+    const createLink = screen.getByRole("link", { name: /create account/i });
+    const href = createLink.getAttribute("href") ?? "";
+    // Accept both plain /register and /register?next=... link variants.
+    expect(href.startsWith("/register")).toBe(true);
   });
 });

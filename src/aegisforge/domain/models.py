@@ -12,6 +12,11 @@ class Role(str, Enum):
     MANAGER = "manager"
     USER = "user"
     AUDITOR = "auditor"
+    PLATFORM_ADMIN = "platform_admin"
+    ORG_OWNER = "org_owner"
+    ORG_ADMIN = "org_admin"
+    MEMBER = "member"
+    VIEWER = "viewer"
 
 
 class RequestStatus(str, Enum):
@@ -426,6 +431,7 @@ class ExecutionJob(BaseModel):
     errors: list[str] = Field(default_factory=list)
     idempotency_key: str = ""
     trace_id: str = ""
+    trace_context: dict[str, str] = Field(default_factory=dict)  # W3C traceparent for the worker
     resume: bool = False
     approval_decision: str = ""
     submitted_at: float = 0.0  # time.time() at submission (wall clock, cross-process comparable)

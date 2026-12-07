@@ -7,6 +7,8 @@ import { ErrorBox } from "@/components/ui/states";
 import { useAuth } from "@/lib/auth";
 import { apiClient } from "@/lib/api";
 
+export const dynamic = "force-dynamic";
+
 // Real planner-recognized intents — each produces a genuine multi-agent
 // dependency graph (verified against the deterministic planner). No fake
 // capabilities: what you see here is what the backend actually plans.

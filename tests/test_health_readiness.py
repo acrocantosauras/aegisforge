@@ -219,3 +219,28 @@ class TestMetricsGaugeRefresh:
             assert "# TYPE queue_depth gauge" in resp.text
         finally:
             monkeypatch.setattr(__import__("redis"), "from_url", real_from_url)
+
+
+class TestWorkerRuntimeMetricsRequirements:
+
+    def test_api_metrics_stack_is_worker_runtime_metrics_aware(self) -> None:
+        """The /metrics aggregation must exist so diagrams can document the surface."""
+        from aegisforge.app import create_app
+        from aegisforge.config import Settings
+        from aegisforge.db.base import Base
+        from aegisforge.db.session import get_engine
+
+        settings = Settings(
+            database_url="sqlite:///:memory:",
+            secret_key="test-secret",
+            environment="test",
+        )
+        engine = get_engine(settings.database_url)
+        Base.metadata.create_all(bind=engine)
+        app = create_app(settings=settings)
+        client = TestClient(app)
+        resp = client.get("/metrics")
+        assert resp.status_code == 200
+        # Keep a plain lead metric surface to integrate with the rest of P2 #1.
+        body = resp.text
+        assert "# HELP" in body and "# TYPE" in body

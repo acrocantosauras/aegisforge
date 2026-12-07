@@ -24,8 +24,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import jwt
 from fastapi.testclient import TestClient
-from jose import jwt
 
 from aegisforge.app import create_app
 from aegisforge.config import Settings

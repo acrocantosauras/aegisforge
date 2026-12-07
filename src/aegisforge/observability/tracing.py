@@ -8,6 +8,7 @@ Does NOT log: API keys, passwords, authentication tokens, private content.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -190,28 +191,48 @@ class ExecutionMetrics:
 class MetricsCollector:
     """Collects and stores execution metrics."""
 
+    # Bound memory: the collector is process-local and otherwise grows forever.
+    MAX_RECORDS = 10_000
+
     def __init__(self) -> None:
         self._metrics: dict[str, ExecutionMetrics] = {}
+        self._lock = threading.Lock()
 
     def create(self, request_id: str, workflow_id: str = "") -> ExecutionMetrics:
         metrics = ExecutionMetrics(
             request_id=request_id,
             workflow_id=workflow_id,
         )
-        self._metrics[request_id] = metrics
+        with self._lock:
+            self._metrics[request_id] = metrics
+            while len(self._metrics) > self.MAX_RECORDS:
+                self._metrics.pop(next(iter(self._metrics)))  # evict oldest
         return metrics
 
     def get(self, request_id: str) -> ExecutionMetrics | None:
         return self._metrics.get(request_id)
 
     def list_metrics(self, limit: int = 100) -> list[ExecutionMetrics]:
-        metrics = list(self._metrics.values())
+        with self._lock:
+            metrics = list(self._metrics.values())
         metrics.sort(key=lambda m: m.request_id, reverse=True)
         return metrics[:limit]
 
-    def get_summary(self) -> dict[str, Any]:
-        """Get aggregate metrics summary."""
-        all_metrics = list(self._metrics.values())
+    def get_summary(self, request_ids: set[str] | frozenset[str] | None = None) -> dict[str, Any]:
+        """Get aggregate metrics summary.
+
+        SECURITY: ``request_ids`` is the set of request ids the caller is
+        authorized to see.  Aggregation only ever covers those records, so
+        statistics cannot be derived from another tenant's executions.
+        ``None`` means unscoped (internal/test use only; never from an API
+        route).  An empty set yields an empty summary.
+        """
+        with self._lock:  # snapshot: request threads insert concurrently
+            snapshot = dict(self._metrics)
+        if request_ids is None:
+            all_metrics = list(snapshot.values())
+        else:
+            all_metrics = [m for rid, m in snapshot.items() if rid in request_ids]
         if not all_metrics:
             return {"count": 0}
 

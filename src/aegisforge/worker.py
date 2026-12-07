@@ -70,11 +70,15 @@ def _handle_signal(signum: int, frame: Any) -> None:
 def _create_job_handler(settings: Settings) -> Any:
     """Create the job handler that executes workflows."""
     from aegisforge.approval.service import ApprovalService
+    from aegisforge.async_execution.jobs import JobCancelledError
     from aegisforge.domain.models import ExecutionJobStatus, RequestStatus
     from aegisforge.services.audit_service import record_audit_event
-    from aegisforge.services.request_service import update_request_status
+    from aegisforge.services.request_service import is_request_cancelled, update_request_status
 
     session_factory = get_session_factory(settings)
+    from aegisforge.tools.side_effects import configure_default_ledger
+
+    configure_default_ledger(session_factory)  # side-effecting tools are idempotent + duplicate-safe
 
     # F1: Create model provider from settings
     model_provider = get_model_provider_from_settings(settings)
@@ -106,6 +110,8 @@ def _create_job_handler(settings: Settings) -> Any:
         )
         if job_model is None:
             return
+        if job_model.status == ExecutionJobStatus.CANCELLED.value and status != ExecutionJobStatus.CANCELLED.value:
+            return  # cancellation is terminal; a late writer must not resurrect the job
         job_model.status = status
         if result is not None:
             import json as _json
@@ -117,7 +123,31 @@ def _create_job_handler(settings: Settings) -> Any:
             job_model.error_json = _json.dumps([error])
         db.commit()
 
-    def handler(job: Any) -> dict[str, Any]:
+    def _cancel_job(db: Any, job: Any, request: Any, stage: str) -> None:
+        """Record cancellation and stop: never executed further, never retried."""
+        from aegisforge.tools.side_effects import SideEffectLedger, describe_side_effects
+
+        try:
+            effects = SideEffectLedger(session_factory).summary_for_request(job.request_id, job.organization_id or "")
+        except Exception:
+            effects = []
+        effects_note = describe_side_effects(effects)
+        _update_job_model(db, job, ExecutionJobStatus.CANCELLED.value, error=f"cancelled ({stage}). {effects_note}")
+        record_audit_event(
+            db,
+            organization_id=job.organization_id or "",
+            actor_id=getattr(request, "requested_by", None),
+            action="workflow.cancelled",
+            resource_type="request",
+            resource_id=job.request_id,
+            outcome="cancelled",
+            metadata={"stage": stage, "workflow_id": job.workflow_id, "side_effects": effects,
+                      "side_effects_note": effects_note},
+            request_id=job.request_id,
+        )
+        raise JobCancelledError(stage)
+
+    def _handle(job: Any) -> dict[str, Any]:
         """Execute a workflow for a job."""
         db = session_factory()
         try:
@@ -138,6 +168,19 @@ def _create_job_handler(settings: Settings) -> Any:
                 raise ValueError(
                     f"Request {job.request_id} not found for organization {organization_id}"
                 )
+
+            # Cancellation boundary 0: the job was claimed but the request was
+            # cancelled (while queued, or between claim and start).  Nothing has
+            # executed and no side effect has happened yet.
+            if is_request_cancelled(db, job.request_id):
+                _cancel_job(db, job, request, "before_execution")
+
+            def _cancel_check() -> bool:
+                check_db = session_factory()
+                try:
+                    return is_request_cancelled(check_db, job.request_id)
+                finally:
+                    check_db.close()
 
             # Persist job status: queued -> running
             _update_job_model(db, job, ExecutionJobStatus.RUNNING.value)
@@ -197,9 +240,15 @@ def _create_job_handler(settings: Settings) -> Any:
                 approval_service=approval_service,
                 job_id=job.job_id,
                 trace_id=job.trace_id,
+                cancel_check=_cancel_check,
             )
 
             final_status = final_state.get("status", "failed")
+
+            # Cancellation observed at a workflow boundary: stop, persist nothing
+            # as a result, and do not mark the request completed.
+            if final_status == RequestStatus.CANCELLED.value:
+                _cancel_job(db, job, request, "during_execution")
 
             # Persist results
             from aegisforge.services.execution_service import (
@@ -279,6 +328,8 @@ def _create_job_handler(settings: Settings) -> Any:
                 "final_result": final_state.get("final_result", {}),
                 "errors": final_state.get("errors", []),
             }
+        except JobCancelledError:
+            raise  # cancellation is not a failure: no FAILED state, no retry
         except Exception as exc:
             # Ensure the request always reaches a terminal state.
             logger.exception("Worker handler exception for job %s", job.job_id)
@@ -313,6 +364,32 @@ def _create_job_handler(settings: Settings) -> Any:
         finally:
             db.close()
 
+    def handler(job: Any) -> dict[str, Any]:
+        """Run the job inside a span that joins the trace of the API request that queued it."""
+        from aegisforge.observability.otel import (
+            extract_context,
+            set_attributes,
+            set_error,
+            start_span,
+            use_context,
+        )
+
+        with use_context(extract_context(getattr(job, "trace_context", None))), start_span(
+            "worker.job",
+            {"aegis.job_id": job.job_id, "aegis.request_id": job.request_id, "aegis.workflow_id": job.workflow_id,
+             "aegis.organization_id": job.organization_id or "", "queue.retry_count": job.retry_count},
+        ) as span:
+            try:
+                result = _handle(job)
+                set_attributes(span, {"workflow.status": str(result.get("status", ""))})
+                return result
+            except JobCancelledError:
+                set_attributes(span, {"workflow.status": "cancelled"})
+                raise
+            except Exception as exc:
+                set_error(span, exc)
+                raise
+
     return handler
 
 
@@ -321,6 +398,7 @@ def _create_retrieval_service(settings: Settings) -> Any:
     is_production = settings.environment not in ("development", "test", "")
     try:
         from aegisforge.rag.embeddings import get_embedding_provider
+        from aegisforge.rag.relevance import policy_from_settings
         from aegisforge.rag.retrieval import RetrievalService
         from aegisforge.rag.vector_store import get_vector_store
 
@@ -341,6 +419,7 @@ def _create_retrieval_service(settings: Settings) -> Any:
         retrieval_service: Any = RetrievalService(
             embedding_provider=embedding_provider,
             vector_store=vector_store,
+            policy=policy_from_settings(settings),
         )
         if settings.rag_hybrid_enabled:
             from aegisforge.rag.hybrid import build_hybrid_retrieval_adapter
@@ -382,6 +461,42 @@ def _build_stuck_job_config(settings: Settings) -> Any:
     )
 
 
+def start_worker_metrics_server(settings: Settings) -> int | None:
+    """Expose this worker process's Prometheus registry on an HTTP endpoint.
+
+    Worker processes record event counters/histograms (worker_events_total,
+    job_duration_seconds, queue_jobs_*, llm_requests_total, ... ) in their
+    own prometheus_client registry. The API's /metrics surface cannot see
+    them, so Prometheus scrapes each worker directly (compose: worker-1:9100,
+    worker-2:9100 via the ``aegisforge-workers`` scrape job).
+
+    Gauges that reflect global Redis state (active_workers, active_claims,
+    queue_depth) are additionally refreshed by the API on its own /metrics
+    scrape (refresh_worker_queue_gauges); both surfaces are consistent
+    because they read the same authoritative Redis state.
+
+    Returns the bound port, or None when the endpoint is disabled
+    (worker_metrics_port == 0) or cannot start. Observability must never
+    break execution: failures are logged, never raised.
+    """
+    port = max(0, settings.worker_metrics_port)
+    if port == 0:
+        logger.info("Worker metrics endpoint disabled (WORKER_METRICS_PORT=0)")
+        return None
+    try:
+        from prometheus_client import start_http_server
+
+        server, _thread = start_http_server(port, addr="0.0.0.0")
+        bound_port = int(server.server_address[1])
+        logger.info("Worker metrics endpoint listening on 0.0.0.0:%d", bound_port)
+        return bound_port
+    except Exception as exc:
+        logger.warning(
+            "Could not start worker metrics endpoint on port %d: %s", port, exc
+        )
+        return None
+
+
 def run_worker(settings: Settings | None = None) -> None:
     """Main worker loop.
 
@@ -390,6 +505,9 @@ def run_worker(settings: Settings | None = None) -> None:
     """
     settings = settings or get_settings()
     worker_id = f"worker-{uuid.uuid4().hex[:8]}"
+    from aegisforge.observability.otel import init_tracing
+
+    init_tracing(settings, "aegisforge-worker")
 
     logging.basicConfig(
         level=logging.INFO,
@@ -403,6 +521,10 @@ def run_worker(settings: Settings | None = None) -> None:
     logger.info("Starting AegisForge worker [%s]...", worker_id)
     # Phase 6G: never log raw Redis URLs — they may embed credentials.
     logger.info("Redis URL: %s", _sanitize_redis_url(settings.redis_url))
+
+    # P2 hardening: expose this worker's Prometheus registry so the
+    # aegisforge-workers scrape job sees worker-process counters.
+    start_worker_metrics_server(settings)
 
     # F7: Create queue — fail clearly if Redis is unavailable in production
     is_production = settings.environment not in ("development", "test", "")

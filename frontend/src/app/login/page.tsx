@@ -2,9 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { ShieldCheck, GitBranch, Activity } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { BrandMark } from "@/components/shell/AppShell";
+
+export const dynamic = "force-dynamic";
+
 
 const HIGHLIGHTS = [
   {
@@ -43,11 +47,10 @@ export default function LoginPage() {
     try {
       if (isRegister) {
         await register(email, password, fullName);
-        localStorage.setItem("aegisforge_email", email);
       } else {
         await login(email, password);
-        localStorage.setItem("aegisforge_email", email);
       }
+      localStorage.setItem("aegisforge_email", email);
       router.push("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Authentication failed");
@@ -157,18 +160,11 @@ export default function LoginPage() {
             </form>
 
             <p style={{ textAlign: "center", marginTop: 18, fontSize: 13, color: "var(--fg-muted)" }}>
-              {isRegister ? "Already have an account?" : "Need an account?"}{" "}
-              <button
-                type="button"
-                className="ghost"
-                style={{ color: "var(--accent)", padding: 0, fontWeight: 600 }}
-                onClick={() => {
-                  setIsRegister(!isRegister);
-                  setError("");
-                }}
-              >
-                {isRegister ? "Sign In" : "Register"}
-              </button>
+              {isRegister ? (
+                <>&ldquo;Already have an account?&rdquo; <button type="button" className="ghost" style={{ color: "var(--accent)", padding: 0, fontWeight: 600 }} onClick={() => { setIsRegister(false); setError(""); }}>Sign In</button></>
+              ) : (
+                <>&ldquo;Need an account?&rdquo; <Link href="/register" style={{ color: "var(--accent)", fontWeight: 600 }}>Create account</Link> <button type="button" className="ghost" style={{ color: "var(--accent)", padding: 0, fontWeight: 600 }} onClick={() => { setIsRegister(!isRegister); setError(""); }}>Sign up</button></>
+              )}
             </p>
           </div>
         </div>

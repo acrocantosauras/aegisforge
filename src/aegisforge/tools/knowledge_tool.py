@@ -2,9 +2,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from aegisforge.config import get_settings, sample_knowledge_allowed
 from aegisforge.tools.base import BaseTool, ToolDefinition
 
 # --- Curated knowledge base (deterministic, no LLM required) ---
+
+#: Prefix that marks every built-in entry as synthetic.  These are INVENTED
+#: sample entries for development/demos; they are not organizational documents
+#: and must never be presented or cited as such.
+SYNTHETIC_LABEL = "SYNTHETIC SAMPLE DATA (invented; not an organizational document): "
+SYNTHETIC_PROVENANCE = "synthetic-sample"
 
 _KNOWLEDGE_BASE: dict[str, dict[str, str]] = {
     "support escalation": {
@@ -15,7 +22,7 @@ _KNOWLEDGE_BASE: dict[str, dict[str, str]] = {
             "Severity 2 issues are escalated to the team lead within 24 hours. "
             "All escalations must include a ticket ID, reproduction steps, and impact assessment."
         ),
-        "source": "internal-policy/support-escalation-v2.1",
+        "source": "synthetic-sample/support-escalation-v2.1",
         "last_reviewed": "2026-08-15",
     },
     "incident response": {
@@ -25,7 +32,7 @@ _KNOWLEDGE_BASE: dict[str, dict[str, str]] = {
             "P1 incidents require acknowledgment within 15 minutes and a status page update within 30 minutes. "
             "A post-incident review must be completed within 48 hours of resolution."
         ),
-        "source": "internal-policy/incident-response-v3.0",
+        "source": "synthetic-sample/incident-response-v3.0",
         "last_reviewed": "2026-07-20",
     },
     "data access": {
@@ -35,7 +42,7 @@ _KNOWLEDGE_BASE: dict[str, dict[str, str]] = {
             "Production database access is restricted to the SRE team during active incident resolution. "
             "All data access is logged and audited quarterly."
         ),
-        "source": "internal-policy/data-access-v1.4",
+        "source": "synthetic-sample/data-access-v1.4",
         "last_reviewed": "2026-06-01",
     },
     "code review": {
@@ -45,7 +52,7 @@ _KNOWLEDGE_BASE: dict[str, dict[str, str]] = {
             "Security-sensitive changes require review from the security team. "
             "Automated tests must pass before merge. Branch protection rules enforce these requirements."
         ),
-        "source": "engineering/code-review-v2.0",
+        "source": "synthetic-sample/code-review-v2.0",
         "last_reviewed": "2026-08-01",
     },
 }
@@ -77,6 +84,7 @@ class KnowledgeSearchTool(BaseTool):
                     "summary": {"type": "string"},
                     "source": {"type": "string"},
                     "last_reviewed": {"type": "string"},
+                    "provenance": {"type": "string"},
                 },
             },
             permission_requirements=["knowledge.search"],
@@ -88,6 +96,18 @@ class KnowledgeSearchTool(BaseTool):
     def _execute(
         self, input_data: dict[str, Any], context: Any | None = None
     ) -> dict[str, str]:
+        if not sample_knowledge_allowed(get_settings()):
+            # Never present the built-in sample entries as organizational evidence.
+            return {
+                "topic": "Sample knowledge disabled",
+                "summary": (
+                    "The built-in sample knowledge base is disabled in this environment. "
+                    "Upload organizational documents to the Knowledge store to ground answers."
+                ),
+                "source": "knowledge.search/disabled",
+                "last_reviewed": "",
+                "provenance": "none",
+            }
         query = str(input_data.get("query", "")).lower().strip()
         if not query:
             return {"topic": "", "summary": "Empty query provided.", "source": "", "last_reviewed": ""}
@@ -111,6 +131,13 @@ class KnowledgeSearchTool(BaseTool):
                 ),
                 "source": "knowledge.search/no-match",
                 "last_reviewed": "",
+                "provenance": "none",
             }
 
-        return best_match
+        return {
+            "topic": f"[SYNTHETIC] {best_match['topic']}",
+            "summary": SYNTHETIC_LABEL + best_match["summary"],
+            "source": best_match["source"],
+            "last_reviewed": "",  # invented review dates are not served
+            "provenance": SYNTHETIC_PROVENANCE,
+        }

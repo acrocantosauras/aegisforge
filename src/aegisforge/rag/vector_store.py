@@ -13,6 +13,12 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+from aegisforge.rag.errors import (
+    KnowledgeQueryError,
+    KnowledgeRetrievalError,
+    classify_db_error,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -281,10 +287,25 @@ class PgVectorStore(VectorStore):
     Requires: CREATE EXTENSION IF NOT EXISTS vector;
     """
 
-    def __init__(self, db_session_factory: Any, dimension: int = 384) -> None:
+    # Server-side bound for retrieval queries; exceeding it raises KnowledgeTimeoutError.
+    statement_timeout_ms: int = 10_000
+
+    def __init__(self, db_session_factory: Any, dimension: int = 384, statement_timeout_ms: int | None = None) -> None:
         self._session_factory = db_session_factory
         self._dimension = dimension
         self._initialized = False
+        if statement_timeout_ms is not None:
+            self.statement_timeout_ms = int(statement_timeout_ms)
+
+    def _prepare_read(self, organization_id: str) -> None:
+        """Common guards for read paths. Raises typed errors, never returns silently."""
+        if not organization_id:
+            # Fail safely: a retrieval without tenant context is a usage error, not 'no results'.
+            raise KnowledgeQueryError("tenant context (organization_id) is required for retrieval")
+        try:
+            self._ensure_table()
+        except Exception as exc:
+            raise classify_db_error(exc) from exc
 
     def _ensure_table(self) -> None:
         """Create the vector store table if it doesn't exist.
@@ -417,12 +438,13 @@ class PgVectorStore(VectorStore):
         similarity_threshold: float = 0.0,
         owner_id: str = "",
     ) -> list[SearchResult]:
-        self._ensure_table()
+        self._prepare_read(organization_id)
         try:
             from sqlalchemy import text
 
             session = self._session_factory()
             try:
+                session.execute(text(f"SET LOCAL statement_timeout = {int(self.statement_timeout_ms)}"))
                 embedding_str = "[" + ",".join(str(v) for v in query_embedding) + "]"
 
                 # Fail-closed: org AND owner predicates are ALWAYS present.
@@ -476,9 +498,13 @@ class PgVectorStore(VectorStore):
                 return results
             finally:
                 session.close()
-        except Exception:
-            logger.exception("Failed to search pgvector")
-            return []
+        except KnowledgeRetrievalError:
+            raise
+        except Exception as exc:
+            # Never convert a failed search into an empty (successful-looking) result.
+            error = classify_db_error(exc)
+            logger.error("pgvector search failed: kind=%s (%s)", error.kind, type(exc).__name__)
+            raise error from exc
 
     def delete_by_document(
         self,
@@ -492,7 +518,16 @@ class PgVectorStore(VectorStore):
 
             session = self._session_factory()
             try:
-                where_clauses = ["organization_id = :org_id", "owner_id = :owner_id"]
+                # The vector_embeddings table has no document_id column: the
+                # document linkage lives in the metadata JSONB (written by
+                # document_service / demo seed). Without the metadata predicate
+                # this DELETE would remove EVERY embedding for the org+owner,
+                # not just the target document (cross-document data loss).
+                where_clauses = [
+                    "organization_id = :org_id",
+                    "owner_id = :owner_id",
+                    "metadata->>'document_id' = :doc_id",
+                ]
                 params: dict[str, Any] = {
                     "doc_id": document_id,
                     # Fail-closed: never delete across tenants or owners, even
@@ -532,8 +567,11 @@ class PgVectorStore(VectorStore):
                 return row[0] if row else 0
             finally:
                 session.close()
-        except Exception:
-            return 0
+        except Exception as exc:
+            # A failed count must not read as "no documents" (G-25): raise the typed error.
+            error = classify_db_error(exc)
+            logger.error("pgvector count failed: kind=%s (%s)", error.kind, type(exc).__name__)
+            raise error from exc
 
     @staticmethod
     def _ensure_tsvector_index(session: Any) -> None:
@@ -561,7 +599,7 @@ class PgVectorStore(VectorStore):
         owner_id: str = "",
     ) -> list[SearchResult]:
         """PostgreSQL-native lexical search via tsvector/tsquery (Phase 5)."""
-        self._ensure_table()
+        self._prepare_read(organization_id)
         if not query or not query.strip():
             return []
         try:
@@ -570,6 +608,7 @@ class PgVectorStore(VectorStore):
             session = self._session_factory()
             try:
                 self._ensure_tsvector_index(session)
+                session.execute(text(f"SET LOCAL statement_timeout = {int(self.statement_timeout_ms)}"))
                 where_clauses: list[str] = ["organization_id = :org_id", "owner_id = :owner_id"]
                 params: dict[str, Any] = {
                     "query_text": query,
@@ -614,9 +653,12 @@ class PgVectorStore(VectorStore):
                 return results
             finally:
                 session.close()
-        except Exception:
-            logger.exception("Failed to run pgvector lexical search")
-            return []
+        except KnowledgeRetrievalError:
+            raise
+        except Exception as exc:
+            error = classify_db_error(exc)
+            logger.error("pgvector lexical search failed: kind=%s (%s)", error.kind, type(exc).__name__)
+            raise error from exc
 
 
 def get_vector_store(

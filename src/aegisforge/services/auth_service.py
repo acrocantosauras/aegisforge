@@ -39,6 +39,36 @@ def get_current_user(
     user = db.query(UserModel).filter(UserModel.id == user_id).first()
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    # Revocation: tokens issued before the last logout/revocation carry an older version.
+    # Tokens without the claim (issued before this feature) count as version 0.
+    try:
+        token_version = int(payload.get("tv", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from None
+    if token_version != (user.token_version or 0):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked")
+    return user
+
+
+def revoke_user_tokens(db: Session, user: UserModel) -> None:
+    """Invalidate every token issued to ``user`` so far (atomic increment)."""
+    from sqlalchemy import update
+
+    db.execute(
+        update(UserModel)
+        .where(UserModel.id == user.id)
+        .values(token_version=UserModel.token_version + 1)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+
+
+def require_writer(user: UserModel = Depends(get_current_user)) -> UserModel:
+    """Read-only roles (viewer/auditor) may not create or execute work."""
+    from aegisforge.auth.roles import READ_ONLY_ROLES
+
+    if user.role in READ_ONLY_ROLES:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Read-only role")
     return user
 
 
@@ -65,5 +95,5 @@ def authenticate_user(db: Session, email: str, password: str, settings: Settings
     if user is None or not verify_password(password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
-    token = create_access_token(subject=user.id, settings=settings)
+    token = create_access_token(subject=user.id, settings=settings, token_version=user.token_version or 0)
     return user, token

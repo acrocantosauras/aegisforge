@@ -8,6 +8,8 @@ import { useAuth } from "@/lib/auth";
 import { apiClient } from "@/lib/api";
 import { riskBadgeClass, formatRelativeTime } from "@/lib/status";
 
+export const dynamic = "force-dynamic";
+
 interface Approval {
   approval_id: string;
   job_id: string;

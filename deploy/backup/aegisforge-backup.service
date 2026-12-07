@@ -1,0 +1,29 @@
+# systemd unit: one encrypted logical backup of the AegisForge database.
+# Install: copy to /etc/systemd/system/, adjust paths, `systemctl daemon-reload`,
+# then enable the timer (aegisforge-backup.timer). Runs scripts/backup_postgres.sh.
+[Unit]
+Description=AegisForge PostgreSQL backup (encrypted, local)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=aegisforge-backup
+WorkingDirectory=/opt/aegisforge
+Environment=PG_CONTAINER=aegisforge-postgres-1
+Environment=PG_USER=aegisforge
+Environment=PG_DB=aegisforge
+Environment=BACKUP_DIR=/var/backups/aegisforge
+Environment=KEEP=14
+# Passphrase FILE (0400, owned by aegisforge-backup), never an env value. Store a copy of
+# this key OUTSIDE the host (password manager / KMS / sealed envelope): without it the
+# backups are unrecoverable.
+Environment=BACKUP_PASSPHRASE_FILE=/etc/aegisforge/backup.key
+Environment=EXECUTE=1
+ExecStart=/bin/bash scripts/backup_postgres.sh
+# Off-host copy (fill in with YOUR approved storage tool; nothing is uploaded by default):
+# ExecStartPost=/usr/local/bin/aegisforge-offsite-copy /var/backups/aegisforge
+# Alerting: a failed unit is visible to `systemctl --failed`; wire OnFailure= to your pager.
+# OnFailure=notify-oncall@%n.service
+NoNewPrivileges=true
+PrivateTmp=true

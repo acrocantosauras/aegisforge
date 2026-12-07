@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/shell/AppShell";
 import { useAuth } from "@/lib/auth";
+import { getApiBaseUrl } from "@/lib/api";
+
+export const dynamic = "force-dynamic";
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
@@ -15,8 +18,6 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-
 function ReadOnlyPill() {
   return <span className="mono-pill read-only-pill">read-only</span>;
 }
@@ -26,6 +27,18 @@ export default function SettingsPage() {
   const router = useRouter();
   const [claims, setClaims] = useState<Record<string, unknown> | null>(null);
   const [email, setEmail] = useState("operator");
+
+  // Resolve the configured API base URL defensively so a missing/invalid
+  // production configuration is reported in-place instead of crashing the
+  // whole settings page during render.
+  let apiBaseUrl: string | null = null;
+  let apiBaseError: string | null = null;
+  try {
+    apiBaseUrl = getApiBaseUrl();
+  } catch (err) {
+    apiBaseError =
+      err instanceof Error ? err.message : "API base URL is not configured.";
+  }
 
   useEffect(() => {
     if (token) setClaims(decodeJwtPayload(token));
@@ -152,7 +165,13 @@ export default function SettingsPage() {
             API endpoint
             <span className="sub">Control-plane base URL this client calls</span>
           </span>
-          <span className="mono-pill">{API_BASE}</span>
+          {apiBaseError ? (
+            <span className="mono-pill" style={{ color: "var(--danger, #ef4444)" }}>
+              {apiBaseError}
+            </span>
+          ) : (
+            <span className="mono-pill">{apiBaseUrl}</span>
+          )}
         </div>
         <div className="setting-row">
           <span className="k">

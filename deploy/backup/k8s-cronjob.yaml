@@ -1,0 +1,46 @@
+# Kubernetes CronJob TEMPLATE (not applied anywhere). pg_dump runs against the database
+# Service; the passphrase comes from a Secret mounted as a file; output goes to a PVC.
+# Replace the off-host step with your approved object-store/backup tool.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aegisforge-backup
+spec:
+  schedule: "15 */6 * * *"          # every 6 hours
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5         # alert on failed Jobs (kube-state-metrics: kube_job_status_failed)
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext: {runAsNonRoot: true, runAsUser: 999}
+          containers:
+            - name: backup
+              image: pgvector/pgvector:pg16   # pin by digest, matching the server version
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  f=/backups/aegisforge_$(date -u +%Y%m%dT%H%M%SZ).dump
+                  pg_dump -h "$PGHOST" -U "$PGUSER" -Fc "$PGDATABASE" > "$f"
+                  pg_restore --list "$f" > /dev/null          # integrity: archive parses
+                  openssl enc -aes-256-cbc -pbkdf2 -salt -in "$f" -out "$f.enc" -pass file:/secrets/backup.key
+                  rm -f "$f"
+                  ls -1t /backups/*.enc | tail -n +15 | xargs -r rm -f   # keep 14
+              env:
+                - {name: PGHOST, value: aegisforge-postgres}
+                - {name: PGUSER, value: aegisforge}
+                - {name: PGDATABASE, value: aegisforge}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: aegisforge-db, key: password}}
+              volumeMounts:
+                - {name: backups, mountPath: /backups}
+                - {name: backup-key, mountPath: /secrets, readOnly: true}
+          volumes:
+            - name: backups
+              persistentVolumeClaim: {claimName: aegisforge-backups}
+            - name: backup-key
+              secret: {secretName: aegisforge-backup-key, defaultMode: 0400}

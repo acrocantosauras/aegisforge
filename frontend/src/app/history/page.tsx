@@ -8,6 +8,7 @@ import { LoadingLine, EmptyState, ErrorBox } from "@/components/ui/states";
 import { useAuth } from "@/lib/auth";
 import { apiClient } from "@/lib/api";
 import { statusBadgeClass, taskStatus, formatRelativeTime } from "@/lib/status";
+export const dynamic = "force-dynamic";
 
 const FILTERS = [
   { key: "all", label: "All" },

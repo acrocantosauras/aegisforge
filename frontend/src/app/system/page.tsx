@@ -8,6 +8,12 @@ import { useAuth } from "@/lib/auth";
 import { apiClient } from "@/lib/api";
 import type { SystemStatus } from "@/lib/api";
 
+// System health is client-rendered only. Keep this page out of static
+// prerendering so production builds do not attempt to server-render its data
+// fetcher without a configured API host.
+export const dynamic = "force-dynamic";
+
+
 interface AuditEvent {
   id: string;
   action: string;

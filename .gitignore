@@ -50,3 +50,13 @@ frontend/.qa/*-out.json
 Thumbs.db
 .idea/
 .vscode/
+# --- Generated QA/browser artifacts ---
+frontend/.qa/profile-*/
+frontend/test-results/
+test_output/
+
+# Development invitation outbox (contains live invitation links)
+invitation_outbox/
+
+# Alertmanager receiver secret (never commit)
+deploy/alerting/secrets/

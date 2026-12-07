@@ -40,7 +40,10 @@ vi.mock("@/lib/auth", () => ({
   }),
 }));
 
-vi.mock("@/lib/api", () => ({ apiClient: {} }));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return { ...actual, apiClient: {} };
+});
 
 /** Build an unsigned-but-well-formed JWT so the page can decode its payload. */
 function makeJwt(payload: Record<string, unknown>): string {

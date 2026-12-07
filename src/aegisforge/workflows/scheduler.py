@@ -49,6 +49,7 @@ from aegisforge.observability.metrics import (
     record_workflow_task_checkpoint,
     record_workflow_tasks_skipped_on_resume,
 )
+from aegisforge.observability.otel import bind_context
 from aegisforge.tools.knowledge_tool import KnowledgeSearchTool
 from aegisforge.tools.registry import ToolRegistry
 
@@ -444,13 +445,35 @@ class MultiAgentExecutor:
         checkpoint_callback: Callable[[dict[str, Any]], None] | None = None,
         audit_callback: Callable[[str, str, dict[str, Any]], None] | None = None,
         tracer: Any | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> None:
+        self._cancel_check = cancel_check
         self._config = config or ExecutionConfig()
         self._agent_factory = agent_factory
         self._approval_service = approval_service
         self._checkpoint_callback = checkpoint_callback
         self._audit_callback = audit_callback
         self._tracer = tracer
+
+    def _cancelled(self) -> bool:
+        """True when the owning request was cancelled.
+
+        Fail-open by design: if the cancellation source itself is unreachable
+        (e.g. database outage) execution is not silently aborted here; the same
+        outage fails the run through the normal error paths.
+        """
+        if self._cancel_check is None:
+            return False
+        try:
+            return bool(self._cancel_check())
+        except Exception:
+            logger.warning("Cancellation check failed; continuing", exc_info=True)
+            return False
+
+    def _cancelled_outcome(self, plan, records, errors, wave_count, max_in_flight, start):
+        errors.append("Workflow cancelled")
+        summary = self._summarize(plan, records, wave_count, max_in_flight, start)
+        return RunOutcome(records=records, summary=summary, status=RequestStatus.CANCELLED, errors=errors)
 
     # ------------------------------------------------------------------
     # Public API
@@ -516,6 +539,9 @@ class MultiAgentExecutor:
             return rec is not None and rec.status != AgentExecutionStatus.PENDING
 
         while True:
+            # Cancellation boundary 1: before scheduling any further work.
+            if self._cancelled():
+                return self._cancelled_outcome(plan, records, errors, wave_count, max_in_flight, start)
             pending = [
                 t for t in plan.tasks if not _truly_terminal(t.task_id)
             ]
@@ -589,6 +615,9 @@ class MultiAgentExecutor:
             # Execute all currently eligible non-gated work with bounded
             # concurrency, then pause at the approval-gated work.
             if executable:
+                # Cancellation boundary 2: immediately before dispatching a wave.
+                if self._cancelled():
+                    return self._cancelled_outcome(plan, records, errors, wave_count, max_in_flight, start)
                 wave_count += 1
                 in_flight = self._execute_wave(
                     plan, executable, records,
@@ -784,7 +813,7 @@ class MultiAgentExecutor:
                 if records[task.task_id].status != AgentExecutionStatus.PENDING:
                     continue
                 future = pool.submit(
-                    self._run_task_with_retries,
+                    bind_context(self._run_task_with_retries),  # keep the trace across the wave pool
                     task,
                     records,
                     plan,
@@ -974,6 +1003,14 @@ class MultiAgentExecutor:
         recovery_log: list[dict[str, Any]] = []
 
         for attempt in range(attempts):
+            # Cancellation boundary 3: before every attempt (including retries).
+            # The task is left PENDING (not failed) so it is never retried or
+            # reported as a failure; the scheduler loop then returns CANCELLED.
+            # An attempt already inside an agent/tool call is not preempted.
+            if self._cancelled():
+                record.status = AgentExecutionStatus.PENDING
+                record.errors = ["Cancelled before execution"]
+                return
             if attempt > 0:
                 if record.status == AgentExecutionStatus.TIMEOUT:
                     return
@@ -1100,7 +1137,7 @@ class MultiAgentExecutor:
             metadata={"run_phase": "multi_agent", "intent": intent[:500]},
         )
         single = ThreadPoolExecutor(max_workers=1)
-        future = single.submit(agent.execute, input_data, context)
+        future = single.submit(bind_context(agent.execute), input_data, context)
         try:
             result = future.result(timeout=task.timeout_seconds)
         except _FutureTimeout:
