@@ -1,6 +1,6 @@
-# AegisForge Production Gap Register (updated 2026-12-05, Mission 4)
+# AegisForge Production Gap Register (updated 2026-12-14, after merge)
 
-Status vocabulary: VERIFIED, PARTIALLY VERIFIED, NOT TESTED, FAIL, ACCEPTED RISK. Everything is **uncommitted** in the working tree. Priority: P0 blocks any release, P1 must be resolved or explicitly accepted before release, P2 should be scheduled. Evidence files are under `test_output/overnight4/`.
+Status vocabulary: VERIFIED, PARTIALLY VERIFIED, NOT TESTED, FAIL, ACCEPTED RISK. The work described here is merged into `main` (PR #1, squash commit `4789fe2`), and CI passed on that commit. Priority: P0 blocks any release, P1 must be resolved or explicitly accepted before release, P2 should be scheduled. Evidence files under `test_output/` were produced locally before the merge and are not committed.
 
 ## Closed in Mission 4
 
@@ -31,7 +31,7 @@ Status vocabulary: VERIFIED, PARTIALLY VERIFIED, NOT TESTED, FAIL, ACCEPTED RISK
 | G-24 | P2 | Load test: deterministic providers only, max concurrency 8, no knee found. | Re-run on production-like hardware with real providers. |
 | G-06 | P2 | Metrics collector is process-local. | Use Prometheus as the source of truth. |
 | G-12 | P2 | `localhost` costs ~8 s per connection on this Windows host. | Use `127.0.0.1`. |
-| G-13 | P2 | HEAD blob of `audit.py` ends with a stray CR. | Normalize in its own commit. |
+| G-13 | P2 | ~~`audit.py` ended with a stray CR~~ Line endings normalized before the merge. | Closed. |
 | G-36 | P2 | The production frontend build refuses a loopback `NEXT_PUBLIC_API_URL` by design, so the local browser run used `next dev`. | Repeat the browser pass on the deployed production frontend. |
-| G-37 | P1 | Production alert receiver not chosen; Alertmanager not yet added to the production compose. | Pick a destination, store its secret as a file, add the service and `alerting` block. |
+| G-37 | P1 | Production alert receiver not chosen. An optional overlay (`deploy/alerting/`) exists and passes `amtool check-config`, but is not enabled in production. | Pick a destination, store its secret as a file and follow `alertmanager-prod-wiring.md`. |
 | G-35 | P2 | ~~8 lint findings in old untracked scratch scripts~~ Fixed with `ruff --fix` (import order, one unused import) after owner confirmed they are disposable; `ruff check src scripts tests` is clean. | Closed. |

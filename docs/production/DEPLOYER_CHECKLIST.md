@@ -3,7 +3,7 @@
 Tick each only after you have **evidence** (command output, screenshot, ticket); record it next to the item.
 
 ## Before first deploy
-- [ ] Review and commit per `COMMIT_PLAN.md`; build the image from the release commit; run `scripts/verify_image.sh` and keep `test_output/<tag>/` with the release (closure = constraints, pip-audit clean, 0 fixable/CRITICAL in Trivy).
+- [ ] Build the image from the release commit on `main` (`4789fe2` or later); run `scripts/verify_image.sh` and keep `test_output/<tag>/` with the release (closure = constraints, pip-audit clean, 0 fixable/CRITICAL in Trivy).
 - [ ] Secrets set (never in git): `SECRET_KEY` (>= 32 chars), `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `CORS_ORIGINS`, `PUBLIC_APP_URL`; confirm `ENVIRONMENT=production`, `DEBUG=false`, `SAMPLE_KNOWLEDGE_ENABLED` unset.
 - [ ] TLS and DNS: certificate issued by Caddy for the real host; HTTP redirects to HTTPS; `NEXT_PUBLIC_API_URL` is the public API host (the production build rejects loopback by design).
 - [ ] Database: back up first; run `api-migrate` (head `20261205_tokver`); `POSTGRES_SHM_SIZE` and `maintenance_work_mem` sized per `backup-restore-runbook.md`.
