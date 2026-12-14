@@ -1,5 +1,9 @@
 # AegisForge Execution Report: Missions 1 to 3 (final state 2026-11-21)
 
+## Update (2026-12-14): merged
+
+The work below was committed and merged into `main` (PR #1, squash commit `4789fe2`); CI passed on that commit. The sections that follow are dated records, so their statements that nothing was committed describe that time. Current status is in `readiness-assessment.md` and `gap-register.md`.
+
 ## Mission 4 final state (2026-12-05)
 
 **Verdict:** release candidate for a controlled pilot with deterministic providers; **not ready for general production** (see `readiness-assessment.md`, `gap-register.md`). Nothing was committed, staged, pushed, stashed, reset or cleaned. `frontend/src/lib/api.ts` and the QA scripts are untouched.

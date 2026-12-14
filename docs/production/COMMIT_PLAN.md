@@ -1,4 +1,6 @@
-# Commit plan (draft for review, nothing has been staged or committed)
+# Commit plan (historical: executed and merged)
+
+This plan was carried out and squash-merged into `main` as `4789fe2` (PR #1). It is kept for traceability; do not run it again.
 
 Rules: stage by **explicit path only** (never `git add .` / `-A`), one commit at a time, run the checks listed before each, work on a new branch (`git switch -c release/secure-rc`), review `git diff --cached --stat` before every commit.
 
