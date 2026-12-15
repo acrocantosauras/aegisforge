@@ -317,3 +317,40 @@ def test_a_plan_without_a_synthesis_task_gets_one_that_depends_on_the_end_of_the
     assert last.input_data["query"] == "question?"
     assert last.input_data["agent_outputs_from"] == ["r1", "a1"]
     assert result.validation_passed
+
+
+def test_planner_prompt_asks_for_one_short_rag_query_per_topic() -> None:
+    from aegisforge.agents.llm_planner import PLANNER_SYSTEM_PROMPT
+
+    assert "ONE rag task per topic" in PLANNER_SYSTEM_PROMPT
+    assert "input_data.query" in PLANNER_SYSTEM_PROMPT
+
+
+def test_llm_plan_keeps_per_topic_rag_queries_and_feeds_them_all_to_analysis() -> None:
+    import json
+    from types import SimpleNamespace
+
+    plan = {
+        "plan_id": "plan-x",
+        "tasks": [
+            {"task_id": "t1", "description": "security", "assigned_agent_type": "rag",
+             "input_data": {"query": "What are the security requirements?"}, "dependencies": []},
+            {"task_id": "t2", "description": "cost", "assigned_agent_type": "rag",
+             "input_data": {"query": "What are the cost constraints?"}, "dependencies": []},
+            {"task_id": "t3", "description": "compare", "assigned_agent_type": "analysis",
+             "dependencies": ["t1", "t2"]},
+        ],
+    }
+    provider = SimpleNamespace(
+        generate_structured=lambda **_: SimpleNamespace(content=json.dumps(plan), model="m", tokens_used=1)
+    )
+    planner = LLMPlannerAgent(model_provider=provider)  # type: ignore[arg-type]
+    intent = "Compare vendors on security and cost."
+
+    result = planner._plan_with_llm(intent, _make_context())
+
+    by_id = {t.task_id: t for t in result.plan.tasks}
+    assert by_id["t1"].input_data["query"] == "What are the security requirements?"
+    assert by_id["t2"].input_data["query"] == "What are the cost constraints?"
+    assert by_id["t1"].input_data["fallback_query"] == intent  # the user's own wording is still the fallback
+    assert by_id["t3"].input_data["evidence_from"] == ["t1", "t2"]

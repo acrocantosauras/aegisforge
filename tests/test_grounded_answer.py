@@ -159,3 +159,17 @@ def test_rag_retries_with_the_users_own_wording_when_the_rewritten_query_finds_n
     assert seen == ["refund authorization threshold", "who approves refunds?"]
     assert result.result["retrieval_count"] == 1
     assert result.result["passages"][0]["content"] == "Finance director approves."
+
+
+def test_collect_passages_keeps_every_topic_represented() -> None:
+    def out(prefix: str, scores: list[float]) -> dict:
+        return {"status": "completed", "result": {"passages": [
+            {"chunk_id": f"{prefix}{i}", "content": f"text {prefix}{i}", "score": s} for i, s in enumerate(scores)]}}
+
+    # Topic A has many high scores; topic B's best passage is weaker but must still be included.
+    picked = collect_passages([out("a", [0.99, 0.98, 0.97, 0.96, 0.95, 0.94, 0.93, 0.92, 0.91, 0.90, 0.89, 0.88, 0.87, 0.86, 0.85, 0.84]),
+                               out("b", [0.6, 0.5])])
+    ids = [p["chunk_id"] for p in picked]
+    assert len(picked) == 14
+    assert "b0" in ids and "b1" in ids
+    assert ids == sorted(ids, key=lambda i: -next(p["score"] for p in picked if p["chunk_id"] == i))
