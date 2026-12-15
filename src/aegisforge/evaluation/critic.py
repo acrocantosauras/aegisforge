@@ -148,6 +148,10 @@ Rate each criterion from 0.0 to 1.0:
 
 Count any unsupported claims (claims not backed by evidence).
 
+If the response states that no relevant information was found (or that the evidence is insufficient) and
+invents nothing, that is a correct, honest answer: do not fail it for incompleteness or for not offering
+alternatives. Fail a response for wrong, unsupported or invented content.
+
 Respond with valid JSON matching this schema:
 {{
     "correctness": 0.0,
@@ -325,7 +329,7 @@ class LLMCritic:
         prompt = RESPONSE_CRITIC_PROMPT.format(
             query=query,
             response=response_text[:3000],
-            evidence=evidence[:2000] or "No evidence provided",
+            evidence=evidence[:6000] or "No evidence provided",
         )
 
         try:

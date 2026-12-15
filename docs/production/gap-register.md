@@ -23,7 +23,7 @@ Status vocabulary: VERIFIED, PARTIALLY VERIFIED, NOT TESTED, FAIL, ACCEPTED RISK
 
 | ID | Pri | Gap | Recommended action |
 |---|---|---|---|
-| G-08 | P1 | No real LLM or semantic embedding model evaluated (the API key was set aside by the owner). Paraphrase recall with the default hash embedding is 0.0. | Configure a real embedding provider, run `scripts/calibrate_retrieval.py`, then `retrieval_eval_v2.py`; run a real-model workflow evaluation. |
+| G-08 | P1 | **Partly closed 2026-12-15:** real embeddings and chat model evaluated with Gemini on a small synthetic test (see `ai-evaluation-report.md`: paraphrase recall 0.94, 28/28 end-to-end questions). Still open: OpenAI models, real and multi-document data, load, cost. The default hash embedding still has paraphrase recall 0.0. | Configure a real embedding provider, run `scripts/calibrate_retrieval.py`, then `retrieval_eval_v2.py`; run a real-model workflow evaluation. |
 | G-22 | P1 | Platform admin via operator script only (no MFA/rotation); migration tool never run on a real DB and does not move historical data. | Define admin procedure; decide data move policy. |
 | G-23 | P1 | Off-host backup copy, key management, PITR/WAL archiving, backup-failure alerting not set up (by design: no uploads allowed here). | Choose storage + KMS in the target environment; run the drill there. |
 | G-33 | P2 | 193 unfixed OS-package CVEs in the Debian base (47 HIGH, none fixable). | Rebuild weekly; re-run `verify_image.sh`; consider a distroless/Chainguard base. |

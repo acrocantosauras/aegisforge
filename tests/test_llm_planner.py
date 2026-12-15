@@ -235,3 +235,85 @@ def test_llm_planner_fallback_with_custom_provider() -> None:
     # Should fall back to deterministic planner
     assert result.status == AgentExecutionStatus.COMPLETED
     assert result.result.get("fallback_used") is True
+
+
+def test_llm_plan_tasks_get_the_user_query_when_the_model_omits_it() -> None:
+    """A real model returns tasks with empty input_data; agents still need the question."""
+    import json
+    from types import SimpleNamespace
+
+    plan = {
+        "plan_id": "plan-x",
+        "tasks": [
+            {"task_id": "task-1", "description": "find", "assigned_agent_type": "rag", "input_data": {},
+             "dependencies": [], "tool_permissions_required": ["knowledge.search"]},
+            {"task_id": "task-2", "description": "analyse", "assigned_agent_type": "analysis",
+             "dependencies": ["task-1"], "tool_permissions_required": []},
+            {"task_id": "task-3", "description": "write", "assigned_agent_type": "synthesis",
+             "input_data": {"query": "custom", "top_k": 3}, "dependencies": ["task-2"],
+             "tool_permissions_required": []},
+        ],
+    }
+    provider = SimpleNamespace(
+        generate_structured=lambda **_: SimpleNamespace(content=json.dumps(plan), model="m", tokens_used=1)
+    )
+    planner = LLMPlannerAgent(model_provider=provider)  # type: ignore[arg-type]
+
+    result = planner._plan_with_llm("What is the escalation policy?", _make_context())
+
+    inputs = [task.input_data for task in result.plan.tasks]
+    assert inputs[0] == {"query": "What is the escalation policy?", "fallback_query": "What is the escalation policy?"}
+    assert inputs[1]["query"] == "What is the escalation policy?"
+    assert inputs[2]["query"] == "custom" and inputs[2]["top_k"] == 3  # an explicit value is kept
+
+
+def test_llm_plan_analysis_and_synthesis_receive_their_upstream_outputs() -> None:
+    """Model-written plans list dependencies only; synthesis must still see the retrieved evidence."""
+    import json
+    from types import SimpleNamespace
+
+    def task(tid, kind, deps=(), **extra):
+        return {"task_id": tid, "description": tid, "assigned_agent_type": kind,
+                "dependencies": list(deps), "tool_permissions_required": [], **extra}
+
+    plan = {"plan_id": "plan-y", "tasks": [
+        task("r1", "rag"), task("r2", "rag"),
+        task("a1", "analysis", ["r1", "r2"]),
+        task("s1", "synthesis", ["a1"]),
+        task("s2", "synthesis", ["r1", "r2"]),
+        task("s3", "synthesis", ["r1"], input_data={"agent_outputs_from": ["r1", "custom"]}),
+    ]}
+    provider = SimpleNamespace(
+        generate_structured=lambda **_: SimpleNamespace(content=json.dumps(plan), model="m", tokens_used=1)
+    )
+    result = LLMPlannerAgent(model_provider=provider)._plan_with_llm("question?", _make_context())  # type: ignore[arg-type]
+    by_id = {t.task_id: t.input_data for t in result.plan.tasks}
+
+    assert by_id["a1"]["evidence_from"] == ["r1", "r2"]
+    assert by_id["s1"]["agent_outputs_from"] == ["r1", "r2", "a1"]  # all upstream, in order
+    assert by_id["s2"]["agent_outputs_from"] == ["r1", "r2"]
+    assert by_id["s3"]["agent_outputs_from"] == ["r1", "custom"]  # an explicit value is kept
+    assert "evidence_from" not in by_id["r1"] and "agent_outputs_from" not in by_id["r1"]
+
+
+def test_a_plan_without_a_synthesis_task_gets_one_that_depends_on_the_end_of_the_plan() -> None:
+    import json
+    from types import SimpleNamespace
+
+    plan = {"plan_id": "p", "tasks": [
+        {"task_id": "r1", "description": "find", "assigned_agent_type": "rag", "dependencies": [],
+         "tool_permissions_required": ["knowledge.search"]},
+        {"task_id": "a1", "description": "analyse", "assigned_agent_type": "analysis",
+         "dependencies": ["r1"], "tool_permissions_required": []},
+    ]}
+    provider = SimpleNamespace(
+        generate_structured=lambda **_: SimpleNamespace(content=json.dumps(plan), model="m", tokens_used=1)
+    )
+    result = LLMPlannerAgent(model_provider=provider)._plan_with_llm("question?", _make_context())  # type: ignore[arg-type]
+
+    last = result.plan.tasks[-1]
+    assert last.assigned_agent_type == AgentType.SYNTHESIS
+    assert last.dependencies == ["a1"]
+    assert last.input_data["query"] == "question?"
+    assert last.input_data["agent_outputs_from"] == ["r1", "a1"]
+    assert result.validation_passed

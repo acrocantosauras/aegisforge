@@ -41,6 +41,7 @@ def _build_dependencies(settings: Settings | None = None):  # type: ignore[no-un
         embedding_provider = get_embedding_provider(
             settings.embedding_provider,
             api_key=settings.embedding_api_key,
+            base_url=settings.embedding_base_url,
             model=settings.embedding_model,
             dimension=settings.embedding_dimension,
             batch_size=settings.embedding_batch_size,

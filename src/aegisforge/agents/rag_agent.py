@@ -20,6 +20,9 @@ from aegisforge.rag.retrieval import RetrievalService
 
 logger = logging.getLogger(__name__)
 
+MAX_PASSAGES = 6
+MAX_PASSAGE_CHARS = 1500
+
 
 class RAGAgent(BaseAgent):
     """RAG / Knowledge Agent.
@@ -96,6 +99,13 @@ class RAGAgent(BaseAgent):
         # task with a typed reason; it is never reported as "no results found".
         try:
             retrieval_results = self._retrieval_service.retrieve(retrieval_query)
+            fallback_query = str(input_data.get("fallback_query") or "")
+            if not retrieval_results and fallback_query and fallback_query != query:
+                retrieval_results = self._retrieval_service.retrieve(
+                    retrieval_query.model_copy(update={"query": fallback_query})
+                )
+                if retrieval_results:
+                    query = fallback_query
         except KnowledgeRetrievalError as exc:
             logger.error("Knowledge retrieval %s for task query (org=%s)", exc.kind, context.organization_id)
             retrieval_status = "unavailable" if exc.kind in ("unavailable", "timeout") else "failed"
@@ -190,6 +200,16 @@ class RAGAgent(BaseAgent):
         )
 
         summary = f"Retrieved {len(retrieval_results)} relevant chunk(s) for: {query}"
+        # Bounded copy of the authorized passages for answer generation.
+        passages = [
+            {
+                "source": r.source or f"Document {r.document_id}",
+                "chunk_id": r.chunk_id,
+                "score": round(float(r.score), 4),
+                "content": r.content[:MAX_PASSAGE_CHARS],
+            }
+            for r in retrieval_results[:MAX_PASSAGES]
+        ]
 
         return AgentResult(
             agent_name=self.name,
@@ -203,6 +223,7 @@ class RAGAgent(BaseAgent):
                 "context_available": True,
                 "retrieval_status": "ok",
                 "retrieval_count": len(retrieval_results),
+                "passages": passages,
                 "grounded_context_preview": context_text[:500] if context_text else "",
             },
             evidence=citations,

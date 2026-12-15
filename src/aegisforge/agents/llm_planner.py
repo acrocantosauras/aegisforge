@@ -21,6 +21,7 @@ from aegisforge.domain.models import (
     ExecutionPlanTask,
     LLMPlanResult,
     PlannerType,
+    TaskFailurePolicy,
 )
 from aegisforge.llm.providers import ModelProvider
 
@@ -146,6 +147,61 @@ def _compute_depth(tasks: list[ExecutionPlanTask]) -> int:
         return d
 
     return max((_depth(t.task_id) for t in tasks), default=0) if tasks else 0
+
+
+def _ensure_final_answer_step(tasks: list[ExecutionPlanTask], intent: str) -> None:
+    """Every plan must end in a synthesis task, otherwise nothing writes the answer.
+
+    A model-written plan can stop at an analysis task, and the run then "completes"
+    with an analysis summary instead of an answer.
+    """
+    if not tasks or any(t.assigned_agent_type == AgentType.SYNTHESIS for t in tasks):
+        return
+    depended_on = {dep for t in tasks for dep in t.dependencies}
+    sinks = [t.task_id for t in tasks if t.task_id not in depended_on]
+    tasks.append(
+        ExecutionPlanTask(
+            task_id=f"task-{uuid.uuid4().hex[:12]}",
+            description="Synthesize a grounded final answer",
+            assigned_agent_type=AgentType.SYNTHESIS,
+            input_data={"query": intent},
+            dependencies=sinks,
+            expected_output_description="Final answer with citations",
+            tool_permissions_required=[],
+            failure_policy=TaskFailurePolicy.CONTINUE_WITH_PARTIAL_RESULTS,
+        )
+    )
+
+
+def _wire_data_flow(tasks: list[ExecutionPlanTask]) -> None:
+    """Give analysis and synthesis tasks their upstream inputs.
+
+    The deterministic planner sets ``evidence_from`` / ``agent_outputs_from`` so the
+    scheduler hands retrieved evidence to analysis and every upstream output to
+    synthesis. A model-written plan only lists dependencies, so without this the
+    synthesis task sees no upstream results and answers from nothing. Values the
+    model set explicitly are kept.
+    """
+    by_id = {t.task_id: t for t in tasks}
+
+    def ancestors(task: ExecutionPlanTask, seen: set[str]) -> list[str]:
+        ordered: list[str] = []
+        for dep in task.dependencies:
+            if dep in by_id and dep not in seen:
+                seen.add(dep)
+                ordered.extend(ancestors(by_id[dep], seen))
+                ordered.append(dep)
+        return ordered
+
+    for task in tasks:
+        if not task.dependencies:
+            continue
+        if task.assigned_agent_type == AgentType.ANALYSIS:
+            sources = [d for d in task.dependencies if d in by_id
+                       and by_id[d].assigned_agent_type in (AgentType.RAG, AgentType.RESEARCH)]
+            task.input_data.setdefault("evidence_from", sources or [d for d in task.dependencies if d in by_id])
+        elif task.assigned_agent_type == AgentType.SYNTHESIS:
+            task.input_data.setdefault("agent_outputs_from", ancestors(task, set()))
 
 
 PLANNER_SYSTEM_PROMPT = """You are a planning assistant. Given a user request, decompose it into structured tasks.
@@ -318,6 +374,14 @@ class LLMPlannerAgent(BaseAgent):
         try:
             tasks = []
             for task_dict in plan_data.get("tasks", []):
+                # Real models usually leave input_data empty. Every agent needs the
+                # user's question, so default it rather than fail the task later.
+                task_input = dict(task_dict.get("input_data") or {})
+                task_input.setdefault("query", intent)
+                if str(task_dict.get("assigned_agent_type", "")) == AgentType.RAG.value:
+                    # The model may rewrite the question into a query that finds nothing;
+                    # the agent falls back to the user's own wording.
+                    task_input.setdefault("fallback_query", intent)
                 tasks.append(
                     ExecutionPlanTask(
                         task_id=task_dict.get("task_id", f"task-{uuid.uuid4().hex[:12]}"),
@@ -325,13 +389,15 @@ class LLMPlannerAgent(BaseAgent):
                         assigned_agent_type=AgentType(
                             task_dict.get("assigned_agent_type", "research")
                         ),
-                        input_data=task_dict.get("input_data", {}),
+                        input_data=task_input,
                         dependencies=task_dict.get("dependencies", []),
                         expected_output_description=task_dict.get("expected_output_description", ""),
                         tool_permissions_required=task_dict.get("tool_permissions_required", []),
                     )
                 )
 
+            _ensure_final_answer_step(tasks, intent)
+            _wire_data_flow(tasks)
             plan = ExecutionPlan(
                 plan_id=plan_data.get("plan_id", f"plan-{uuid.uuid4().hex[:12]}"),
                 request_id=context.request_id,
