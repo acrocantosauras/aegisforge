@@ -1,0 +1,563 @@
+{
+  "corpus": {
+    "documents": {
+      "gpl3": 35152,
+      "gpl2": 18092,
+      "lgpl21": 26420,
+      "lgpl3": 7652,
+      "mpl2": 16726,
+      "apache2": 11325,
+      "psf": 13936
+    },
+    "sha256": {
+      "gpl3": "1e4d0c2eb111b851",
+      "gpl2": "8177f97513213526",
+      "lgpl21": "bfadf1e499859cd2",
+      "lgpl3": "e3a994d82e644b03",
+      "mpl2": "fab3dd6bdab226f1",
+      "apache2": "cb5e8e7e5f4a3988",
+      "psf": "3b2f81fe21d181c4"
+    },
+    "chunks": 367,
+    "embeddings": "gemini-embedding-001 (384 dimensions)",
+    "answerable_questions": 40,
+    "unanswerable_questions": 22,
+    "top_k": 5
+  },
+  "limits": [
+    "7 licence documents (about 150 KB); questions written by the project author, not independent",
+    "one embedding model; gate thresholds were calibrated on a different, synthetic corpus",
+    "retrieval only: this does not test the model-written answer"
+  ],
+  "results": {
+    "no_gate/vector": {
+      "recall@1": 0.425,
+      "recall@3": 0.675,
+      "recall@5": 0.8,
+      "recall@5_ci95": [
+        0.675,
+        0.925
+      ],
+      "recall@5_lenient_any_document": 0.8,
+      "recall@5_lenient_ci95": [
+        0.675,
+        0.925
+      ],
+      "answerable_wrongly_declined": "0/40",
+      "mrr": 0.566,
+      "recall@5_direct": 0.8,
+      "recall@5_paraphrase": 0.8,
+      "unanswerable_declined": "0/22",
+      "unanswerable_declined_rate": 0.0,
+      "near_miss_declined": "0/4",
+      "unanswerable_wrongly_answered": [
+        "How much does a commercial license cost?",
+        "What is the minimum supported Python version?",
+        "How do I install the package with pip?",
+        "Does the software support GPU acceleration?",
+        "What is the customer support phone number?",
+        "Is the software compliant with GDPR?",
+        "What is the uptime SLA?",
+        "Which cloud regions are supported?",
+        "How do I report a security vulnerability?",
+        "What database does the application use for storage?",
+        "What is the refund policy for purchases?",
+        "What is the company's remote work policy?",
+        "How do I configure single sign-on with Okta?",
+        "What is the capital of France?",
+        "What is the recipe for chocolate cake?",
+        "What were last quarter's revenue figures?",
+        "How do I reset my password?",
+        "What is the release schedule for the next version?",
+        "How do I open a pull request on GitHub to contribute code?",
+        "What fine in dollars is charged for violating the license?",
+        "Does the license allow use in nuclear power plants?",
+        "Which companies have been sued for violating the license?"
+      ],
+      "answerable_missed": [
+        {
+          "question": "Do I have to pass on a copy of the license when I redistribute the Work?",
+          "returned": 5,
+          "sources": [
+            "gpl2.txt",
+            "gpl3.txt",
+            "gpl3.txt",
+            "gpl3.txt",
+            "gpl2.txt"
+          ]
+        },
+        {
+          "question": "Does the Apache license come with any warranty?",
+          "returned": 5,
+          "sources": [
+            "apache2.txt",
+            "lgpl21.txt",
+            "gpl2.txt",
+            "mpl2.txt",
+            "gpl2.txt"
+          ]
+        },
+        {
+          "question": "What happens to changes I submit back to the project unless I say otherwise?",
+          "returned": 5,
+          "sources": [
+            "apache2.txt",
+            "gpl2.txt",
+            "lgpl21.txt",
+            "lgpl21.txt",
+            "mpl2.txt"
+          ]
+        },
+        {
+          "question": "Do modified files have to say that I changed them?",
+          "returned": 5,
+          "sources": [
+            "apache2.txt",
+            "gpl2.txt",
+            "gpl3.txt",
+            "lgpl21.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "Am I forced to accept the GPL version 2 license?",
+          "returned": 5,
+          "sources": [
+            "lgpl21.txt",
+            "gpl3.txt",
+            "mpl2.txt",
+            "gpl3.txt",
+            "apache2.txt"
+          ]
+        },
+        {
+          "question": "How does LGPL version 3 relate to GPL version 3?",
+          "returned": 5,
+          "sources": [
+            "lgpl21.txt",
+            "lgpl21.txt",
+            "lgpl21.txt",
+            "gpl3.txt",
+            "lgpl21.txt"
+          ]
+        },
+        {
+          "question": "Is the GPL version 3 provided with any warranty?",
+          "returned": 5,
+          "sources": [
+            "gpl2.txt",
+            "apache2.txt",
+            "gpl3.txt",
+            "gpl3.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "What does the GPL version 2 say about no warranty?",
+          "returned": 5,
+          "sources": [
+            "gpl2.txt",
+            "gpl3.txt",
+            "mpl2.txt",
+            "lgpl21.txt",
+            "gpl3.txt"
+          ]
+        }
+      ]
+    },
+    "no_gate/hybrid": {
+      "recall@1": 0.45,
+      "recall@3": 0.625,
+      "recall@5": 0.725,
+      "recall@5_ci95": [
+        0.6,
+        0.85
+      ],
+      "recall@5_lenient_any_document": 0.775,
+      "recall@5_lenient_ci95": [
+        0.65,
+        0.9
+      ],
+      "answerable_wrongly_declined": "0/40",
+      "mrr": 0.553,
+      "recall@5_direct": 0.85,
+      "recall@5_paraphrase": 0.6,
+      "unanswerable_declined": "0/22",
+      "unanswerable_declined_rate": 0.0,
+      "near_miss_declined": "0/4",
+      "unanswerable_wrongly_answered": [
+        "How much does a commercial license cost?",
+        "What is the minimum supported Python version?",
+        "How do I install the package with pip?",
+        "Does the software support GPU acceleration?",
+        "What is the customer support phone number?",
+        "Is the software compliant with GDPR?",
+        "What is the uptime SLA?",
+        "Which cloud regions are supported?",
+        "How do I report a security vulnerability?",
+        "What database does the application use for storage?",
+        "What is the refund policy for purchases?",
+        "What is the company's remote work policy?",
+        "How do I configure single sign-on with Okta?",
+        "What is the capital of France?",
+        "What is the recipe for chocolate cake?",
+        "What were last quarter's revenue figures?",
+        "How do I reset my password?",
+        "What is the release schedule for the next version?",
+        "How do I open a pull request on GitHub to contribute code?",
+        "What fine in dollars is charged for violating the license?",
+        "Does the license allow use in nuclear power plants?",
+        "Which companies have been sued for violating the license?"
+      ],
+      "answerable_missed": [
+        {
+          "question": "Do I have to pass on a copy of the license when I redistribute the Work?",
+          "returned": 5,
+          "sources": [
+            "lgpl3.txt",
+            "gpl2.txt",
+            "gpl2.txt",
+            "lgpl21.txt",
+            "lgpl21.txt"
+          ]
+        },
+        {
+          "question": "Is the licensor liable for damages arising from use of the Work?",
+          "returned": 5,
+          "sources": [
+            "psf.txt",
+            "lgpl21.txt",
+            "apache2.txt",
+            "gpl2.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "Does the Apache license come with any warranty?",
+          "returned": 5,
+          "sources": [
+            "gpl2.txt",
+            "lgpl21.txt",
+            "mpl2.txt",
+            "lgpl21.txt",
+            "lgpl21.txt"
+          ]
+        },
+        {
+          "question": "What happens to changes I submit back to the project unless I say otherwise?",
+          "returned": 5,
+          "sources": [
+            "apache2.txt",
+            "mpl2.txt",
+            "lgpl21.txt",
+            "lgpl21.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "What kind of copyright permission does each contributor give?",
+          "returned": 5,
+          "sources": [
+            "lgpl21.txt",
+            "gpl3.txt",
+            "gpl2.txt",
+            "lgpl21.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "Am I forced to accept the GPL version 2 license?",
+          "returned": 5,
+          "sources": [
+            "lgpl3.txt",
+            "lgpl21.txt",
+            "lgpl3.txt",
+            "lgpl3.txt",
+            "lgpl3.txt"
+          ]
+        },
+        {
+          "question": "What if a court judgment stops me from meeting the license conditions?",
+          "returned": 5,
+          "sources": [
+            "lgpl21.txt",
+            "gpl3.txt",
+            "gpl2.txt",
+            "gpl2.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "Can LGPL code be switched to the ordinary GPL?",
+          "returned": 5,
+          "sources": [
+            "mpl2.txt",
+            "gpl3.txt",
+            "lgpl3.txt",
+            "lgpl21.txt",
+            "lgpl21.txt"
+          ]
+        },
+        {
+          "question": "How does LGPL version 3 relate to GPL version 3?",
+          "returned": 5,
+          "sources": [
+            "lgpl3.txt",
+            "gpl3.txt",
+            "lgpl21.txt",
+            "lgpl3.txt",
+            "lgpl21.txt"
+          ]
+        },
+        {
+          "question": "How many days do I have to fix a violation to keep my license?",
+          "returned": 5,
+          "sources": [
+            "gpl3.txt",
+            "lgpl21.txt",
+            "gpl3.txt",
+            "gpl3.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "What is CNRI?",
+          "returned": 5,
+          "sources": [
+            "gpl2.txt",
+            "psf.txt",
+            "gpl2.txt",
+            "gpl2.txt",
+            "psf.txt"
+          ]
+        }
+      ]
+    },
+    "gate/vector": {
+      "recall@1": 0.425,
+      "recall@3": 0.65,
+      "recall@5": 0.75,
+      "recall@5_ci95": [
+        0.625,
+        0.875
+      ],
+      "recall@5_lenient_any_document": 0.75,
+      "recall@5_lenient_ci95": [
+        0.625,
+        0.875
+      ],
+      "answerable_wrongly_declined": "1/40",
+      "mrr": 0.556,
+      "recall@5_direct": 0.75,
+      "recall@5_paraphrase": 0.75,
+      "unanswerable_declined": "22/22",
+      "unanswerable_declined_rate": 1.0,
+      "near_miss_declined": "4/4",
+      "unanswerable_wrongly_answered": [],
+      "answerable_missed": [
+        {
+          "question": "Do I have to pass on a copy of the license when I redistribute the Work?",
+          "returned": 5,
+          "sources": [
+            "gpl2.txt",
+            "gpl3.txt",
+            "gpl3.txt",
+            "gpl3.txt",
+            "gpl2.txt"
+          ]
+        },
+        {
+          "question": "Does the Apache license come with any warranty?",
+          "returned": 3,
+          "sources": [
+            "apache2.txt",
+            "lgpl21.txt",
+            "gpl2.txt"
+          ]
+        },
+        {
+          "question": "What happens to changes I submit back to the project unless I say otherwise?",
+          "returned": 1,
+          "sources": [
+            "apache2.txt"
+          ]
+        },
+        {
+          "question": "How long must a written offer for source code stay valid?",
+          "returned": 1,
+          "sources": [
+            "gpl2.txt"
+          ]
+        },
+        {
+          "question": "Do modified files have to say that I changed them?",
+          "returned": 3,
+          "sources": [
+            "apache2.txt",
+            "gpl2.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "Am I forced to accept the GPL version 2 license?",
+          "returned": 2,
+          "sources": [
+            "lgpl21.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "How does LGPL version 3 relate to GPL version 3?",
+          "returned": 5,
+          "sources": [
+            "lgpl21.txt",
+            "lgpl21.txt",
+            "lgpl21.txt",
+            "gpl3.txt",
+            "lgpl21.txt"
+          ]
+        },
+        {
+          "question": "How many days do I have to fix a violation to keep my license?",
+          "returned": 0,
+          "sources": []
+        },
+        {
+          "question": "Is the GPL version 3 provided with any warranty?",
+          "returned": 5,
+          "sources": [
+            "gpl2.txt",
+            "apache2.txt",
+            "gpl3.txt",
+            "gpl3.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "What does the GPL version 2 say about no warranty?",
+          "returned": 5,
+          "sources": [
+            "gpl2.txt",
+            "gpl3.txt",
+            "mpl2.txt",
+            "lgpl21.txt",
+            "gpl3.txt"
+          ]
+        }
+      ]
+    },
+    "gate/hybrid": {
+      "recall@1": 0.5,
+      "recall@3": 0.675,
+      "recall@5": 0.75,
+      "recall@5_ci95": [
+        0.625,
+        0.875
+      ],
+      "recall@5_lenient_any_document": 0.825,
+      "recall@5_lenient_ci95": [
+        0.7,
+        0.925
+      ],
+      "answerable_wrongly_declined": "1/40",
+      "mrr": 0.59,
+      "recall@5_direct": 0.85,
+      "recall@5_paraphrase": 0.65,
+      "unanswerable_declined": "22/22",
+      "unanswerable_declined_rate": 1.0,
+      "near_miss_declined": "4/4",
+      "unanswerable_wrongly_answered": [],
+      "answerable_missed": [
+        {
+          "question": "Do I have to pass on a copy of the license when I redistribute the Work?",
+          "returned": 5,
+          "sources": [
+            "gpl2.txt",
+            "gpl2.txt",
+            "lgpl21.txt",
+            "gpl2.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "Does the Apache license come with any warranty?",
+          "returned": 3,
+          "sources": [
+            "apache2.txt",
+            "lgpl21.txt",
+            "gpl2.txt"
+          ]
+        },
+        {
+          "question": "What happens to changes I submit back to the project unless I say otherwise?",
+          "returned": 1,
+          "sources": [
+            "apache2.txt"
+          ]
+        },
+        {
+          "question": "Do modified files have to say that I changed them?",
+          "returned": 3,
+          "sources": [
+            "apache2.txt",
+            "gpl2.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "Am I forced to accept the GPL version 2 license?",
+          "returned": 2,
+          "sources": [
+            "lgpl21.txt",
+            "gpl3.txt"
+          ]
+        },
+        {
+          "question": "What if a court judgment stops me from meeting the license conditions?",
+          "returned": 1,
+          "sources": [
+            "lgpl21.txt"
+          ]
+        },
+        {
+          "question": "Who may publish new versions of the GPL version 2?",
+          "returned": 5,
+          "sources": [
+            "lgpl3.txt",
+            "lgpl21.txt",
+            "lgpl3.txt",
+            "mpl2.txt",
+            "gpl2.txt"
+          ]
+        },
+        {
+          "question": "How does LGPL version 3 relate to GPL version 3?",
+          "returned": 5,
+          "sources": [
+            "gpl3.txt",
+            "lgpl3.txt",
+            "lgpl21.txt",
+            "lgpl21.txt",
+            "lgpl21.txt"
+          ]
+        },
+        {
+          "question": "How many days do I have to fix a violation to keep my license?",
+          "returned": 0,
+          "sources": []
+        },
+        {
+          "question": "What does the GPL version 2 say about no warranty?",
+          "returned": 5,
+          "sources": [
+            "gpl3.txt",
+            "gpl3.txt",
+            "gpl2.txt",
+            "gpl3.txt",
+            "gpl3.txt"
+          ]
+        }
+      ]
+    }
+  }
+}
