@@ -229,7 +229,18 @@ Rules:
 - Do not create circular dependencies
 - Keep the plan focused and minimal
 - For knowledge questions, use RAG agent type
-- For research tasks, use research agent type
+- Retrieval is judged one question at a time against one passage. When the request
+  covers several topics (for example "architecture, security, data governance and
+  cost requirements"), create ONE rag task per topic. Give each rag task
+  input_data.query: a short, specific question of at most 12 words that names its
+  own topic. Never put a list of topics into one rag query.
+- When the request compares named things (vendors, products, options), also create
+  one rag task for EACH named thing, for example "What are Northwind Streamline's
+  capabilities and claims?", so every option has its own evidence.
+- Anything that can be answered from the organization's own documents, including
+  uploaded vendor briefs, policies and notes, must use the rag agent type. The
+  research agent only calls tools and cannot read the organization's documents.
+- For research tasks that need tools, use research agent type
 - Maximum 10 tasks per plan
 """
 
