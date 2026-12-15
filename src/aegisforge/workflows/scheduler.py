@@ -201,7 +201,10 @@ class AgentFactory:
         if agent_type == AgentType.ANALYSIS:
             return AnalysisAgent()
         if agent_type == AgentType.SYNTHESIS:
-            return SynthesisAgent()
+            from aegisforge.config import get_settings
+
+            use_model = bool(get_settings().synthesis_llm_enabled)
+            return SynthesisAgent(model_provider=self._model_provider if use_model else None)
         raise TaskRunError(
             f"Task {task.task_id}: no execution implementation for agent type "
             f"'{agent_type.value}'"

@@ -48,8 +48,13 @@ class Settings(BaseSettings):
     llm_provider: str = Field(default="openai")
     llm_model: str = Field(default="gpt-4o-mini")
     llm_api_key: str = Field(default="")
+    # Base URL of the OpenAI-compatible API (used when llm_provider="openai").
+    llm_base_url: str = Field(default="https://api.openai.com/v1")
     llm_temperature: float = Field(default=0.0)
     llm_max_tokens: int = Field(default=4096)
+    # Let the configured model write the final answer from the retrieved passages.
+    # The passage text is sent to the model provider; turn off to keep it local.
+    synthesis_llm_enabled: bool = Field(default=True)
     llm_timeout_seconds: int = Field(default=60)
     llm_max_retries: int = Field(default=3)
 
@@ -57,6 +62,7 @@ class Settings(BaseSettings):
     embedding_provider: str = Field(default="deterministic")
     embedding_model: str = Field(default="text-embedding-3-small")
     embedding_api_key: str = Field(default="")
+    embedding_base_url: str = Field(default="https://api.openai.com/v1")
     embedding_dimension: int = Field(default=384)
     embedding_batch_size: int = Field(default=32)
 
@@ -237,6 +243,10 @@ class Settings(BaseSettings):
                 "Refusing to start: INVITATION_DELIVERY=file is a development-only outbox and is not "
                 "allowed when environment=production."
             )
+        for name, url in (("LLM_BASE_URL", self.llm_base_url), ("EMBEDDING_BASE_URL", self.embedding_base_url)):
+            # The API key is sent to this address, so it must not travel in clear text.
+            if url and not url.strip().lower().startswith("https://"):
+                raise ValueError(f"Refusing to start: {name} must use https when environment=production.")
         if self.sample_knowledge_enabled is True:
             raise ValueError(
                 "Refusing to start: SAMPLE_KNOWLEDGE_ENABLED=true is not allowed when "
@@ -266,10 +276,12 @@ def get_model_provider_from_settings(settings: Settings | None = None):  # type:
         return None
 
     try:
-        return get_model_provider(
-            settings.llm_provider,
-            api_key=settings.llm_api_key,
-        )
+        options: dict[str, str] = {"api_key": settings.llm_api_key}
+        if settings.llm_provider == "openai":
+            # Anthropic keeps its own default endpoint and model.
+            options["base_url"] = settings.llm_base_url
+            options["model"] = settings.llm_model
+        return get_model_provider(settings.llm_provider, **options)
     except Exception as exc:
         logger.warning("Failed to create model provider: %s", exc)
         return None

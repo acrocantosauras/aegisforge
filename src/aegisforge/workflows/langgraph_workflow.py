@@ -769,6 +769,8 @@ def multi_agent_execute_node(state: dict[str, Any]) -> dict[str, Any]:
             "task_id": final_record.get("task_id", ""),
             "citations": final_record.get("output", {}).get("citations", []),
             "failed_upstream": final_record.get("output", {}).get("failed_upstream", []),
+            "generation": final_record.get("output", {}).get("generation", ""),
+            "passages": final_record.get("output", {}).get("passages", []),
         },
         "evidence": final_record.get("evidence", []),
         "tool_calls": final_record.get("tool_calls", []),
@@ -890,14 +892,21 @@ def evaluate_node(state: dict[str, Any]) -> dict[str, Any]:
         try:
             # Build evidence context for the critic
             evidence_text = ""
-            for item in (agent_result.result or {}).get("citations", []):
+            result_body = agent_result.result or {}
+            # Prefer the full retrieved passages: citation snippets are cut at 200 characters,
+            # which hides facts the answer correctly relies on.
+            for item in result_body.get("passages", []) or []:
                 if isinstance(item, dict):
-                    evidence_text += f"\n- {item.get('source', 'unknown')}: {str(item.get('snippet', ''))[:200]}"
+                    evidence_text += f"\n- {item.get('source', 'unknown')}: {str(item.get('content', ''))[:1500]}"
+            if not evidence_text:
+                for item in result_body.get("citations", []):
+                    if isinstance(item, dict):
+                        evidence_text += f"\n- {item.get('source', 'unknown')}: {str(item.get('snippet', ''))[:200]}"
 
             critic_result = critic.evaluate_response(
                 query=state.get("intent", ""),
                 response_text=agent_result.result.get("answer", agent_result.summary),
-                evidence=evidence_text[:2000],
+                evidence=evidence_text[:6000],
             )
             critic_details = {
                 "critic_score": critic_result.score,
@@ -1071,7 +1080,11 @@ def retry_or_complete_node(state: dict[str, Any]) -> dict[str, Any]:
         _save_checkpoint_if_available(_current_context().checkpointer, "retry_or_complete", result_state)
         return result_state
 
-    if evaluation.verdict == EvaluationVerdict.RETRY and retry_count < max_retries:
+    # Multi-agent runs already retried per task inside the scheduler. Re-running the
+    # serial path here would replace the multi-agent result with a single research call.
+    multi_agent_run = bool(state.get("multi_agent_summary"))
+
+    if evaluation.verdict == EvaluationVerdict.RETRY and retry_count < max_retries and not multi_agent_run:
         record_workflow_retry()
         recovery_decision["action"] = "retry"
         recovery_decision["reasons"] = evaluation.reasons
@@ -1105,6 +1118,8 @@ def retry_or_complete_node(state: dict[str, Any]) -> dict[str, Any]:
         errors=list(state.get("errors", [])) + [
             f"Evaluation failed: {'; '.join(evaluation.reasons)}"
         ],
+        # Keep the rejected result for inspection; the run is still reported as failed.
+        **({"final_result": state.get("agent_result", {})} if multi_agent_run else {}),
         task_records=records,
         evaluation_loop_count=eval_loop_count,
         recovery_decision=recovery_decision,

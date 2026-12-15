@@ -294,9 +294,12 @@ class OpenAIModelProvider(ModelProvider):
         api_key: str,
         base_url: str = "https://api.openai.com/v1",
         retry_config: RetryConfig | None = None,
+        default_model: str = "gpt-4o-mini",
     ) -> None:
         self._api_key = api_key
-        self._base_url = base_url
+        # Any OpenAI-compatible service (for example Gemini) can be used.
+        self._base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
+        self._default_model = default_model or "gpt-4o-mini"
         self._retry_config = retry_config or RetryConfig()
 
     @property
@@ -326,7 +329,7 @@ class OpenAIModelProvider(ModelProvider):
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": model or "gpt-4o-mini",
+                    "model": model or self._default_model,
                     "messages": messages,
                     "temperature": temperature,
                     "max_tokens": max_tokens,
@@ -392,7 +395,7 @@ class OpenAIModelProvider(ModelProvider):
         def _call() -> LLMResponse:
             start = time.monotonic()
             body: dict[str, Any] = {
-                "model": model or "gpt-4o-mini",
+                "model": model or self._default_model,
                 "messages": messages,
                 "temperature": temperature,
                 "max_tokens": max_tokens,
@@ -602,6 +605,7 @@ def get_model_provider(
             api_key=kwargs.get("api_key", ""),
             base_url=kwargs.get("base_url", "https://api.openai.com/v1"),
             retry_config=kwargs.get("retry_config"),
+            default_model=kwargs.get("model", "gpt-4o-mini"),
         )
     elif provider_type == "anthropic":
         return AnthropicModelProvider(

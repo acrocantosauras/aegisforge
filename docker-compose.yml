@@ -61,6 +61,12 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-aegisforge-dev-redis-password}@redis:6379/0
       SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
       LLM_PROVIDER: ${LLM_PROVIDER:-deterministic}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.openai.com/v1}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-deterministic}
       EMBEDDING_DIMENSION: "384"
       ENVIRONMENT: ${ENVIRONMENT:-development}
@@ -94,6 +100,12 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-aegisforge-dev-redis-password}@redis:6379/0
       SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
       LLM_PROVIDER: ${LLM_PROVIDER:-deterministic}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.openai.com/v1}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-deterministic}
       EMBEDDING_DIMENSION: "384"
       ENVIRONMENT: ${ENVIRONMENT:-development}
@@ -132,6 +144,12 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-aegisforge-dev-redis-password}@redis:6379/0
       SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
       LLM_PROVIDER: ${LLM_PROVIDER:-deterministic}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.openai.com/v1}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-deterministic}
       EMBEDDING_DIMENSION: "384"
       ENVIRONMENT: ${ENVIRONMENT:-development}

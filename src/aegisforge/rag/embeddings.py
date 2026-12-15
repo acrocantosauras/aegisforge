@@ -101,8 +101,10 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         model: str = "text-embedding-3-small",
         dimension: int = 384,
         batch_size: int = 32,
+        base_url: str = "https://api.openai.com/v1",
     ) -> None:
         self._api_key = api_key
+        self._base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
         self._model = model
         self._dimension = dimension
         self._batch_size = batch_size
@@ -118,18 +120,28 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         import httpx
 
         all_embeddings: list[list[float]] = []
+        # These models default to 1536/3072 values; ask for the size the vector
+        # column was built with. Older models reject the parameter.
+        options: dict[str, Any] = {}
+        if self._model.startswith(("text-embedding-3", "gemini-embedding")):
+            options["dimensions"] = self._dimension
 
         for i in range(0, len(texts), self._batch_size):
             batch = texts[i : i + self._batch_size]
             response = httpx.post(
-                "https://api.openai.com/v1/embeddings",
+                f"{self._base_url}/embeddings",
                 headers={"Authorization": f"Bearer {self._api_key}"},
-                json={"input": batch, "model": self._model},
+                json={"input": batch, "model": self._model, **options},
                 timeout=60.0,
             )
             response.raise_for_status()
             data = response.json()
-            for item in sorted(data["data"], key=lambda x: x["index"]):
+            for item in sorted(data["data"], key=lambda x: x.get("index", 0)):
+                if len(item["embedding"]) != self._dimension:
+                    raise ValueError(
+                        f"Embedding model {self._model!r} returned {len(item['embedding'])} "
+                        f"values; EMBEDDING_DIMENSION is {self._dimension}"
+                    )
                 all_embeddings.append(item["embedding"])
 
         return all_embeddings
@@ -150,6 +162,7 @@ def get_embedding_provider(
             model=kwargs.get("model", "text-embedding-3-small"),
             dimension=kwargs.get("dimension", 384),
             batch_size=kwargs.get("batch_size", 32),
+            base_url=kwargs.get("base_url", "https://api.openai.com/v1"),
         )
     else:
         raise ValueError(f"Unknown embedding provider: {provider_type}")

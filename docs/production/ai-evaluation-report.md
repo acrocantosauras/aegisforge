@@ -1,6 +1,15 @@
 # AI Evaluation Report (updated 2026-12-05)
 
-**Model-quality status: NOT TESTED.** No LLM provider or real embedding model is configured (`LLM_PROVIDER=deterministic`, `EMBEDDING_PROVIDER=deterministic`), and no credential was supplied or searched for. Nothing here measures real-model planning, answer correctness, groundedness, token use or cost.
+## Update (2026-12-15): real-model run with Gemini, PARTIALLY VERIFIED
+
+Run with `gemini-3.5-flash-lite` (chat, planning, critic) and `gemini-embedding-001` (384 dimensions) on the Google free tier, against PostgreSQL + pgvector. It is a small test: one uploaded 3-sentence policy document, 7 questions (4 answerable, 3 not), run 4 times. After the fixes in this change it scored **28/28** (correct fact in a cited answer for every answerable question; an honest "not enough information" for every unanswerable one). Before the last three fixes one run scored 5/7, so output varies.
+
+- Retrieval, held-out synthetic set (76 queries) with real embeddings: answerable recall 0.98 (paraphrase 0.94), 32/32 unanswerable queries declined with the calibrated gate (vector score 0.7, coverage 0.8, 3 terms), no cross-tenant or deleted-document results. The calibration set is small and synthetic.
+- Not covered: OpenAI models, multi-document or long documents, tenant isolation under real models, load, the production stack, cost. The answer step sends retrieved passage text to the model provider; on Google's free tier that data may be used to improve their products (`SYNTHESIS_LLM_ENABLED=false` turns the step off).
+
+Everything below this section describes the earlier deterministic-only evaluation.
+
+**Model-quality status (before this update): NOT TESTED.** No LLM provider or real embedding model is configured (`LLM_PROVIDER=deterministic`, `EMBEDDING_PROVIDER=deterministic`), and no credential was supplied or searched for. Nothing here measures real-model planning, answer correctness, groundedness, token use or cost.
 
 **Important context:** the deterministic hash embedding is not only a test fixture; it is the **shipped default** embedding provider, and hybrid retrieval is off by default. The retrieval numbers below therefore describe what the product does out of the box today.
 
