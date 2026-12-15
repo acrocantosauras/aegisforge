@@ -109,3 +109,45 @@ def test_gate_can_be_turned_off_explicitly():
 def test_threshold_out_of_range_is_rejected(bad):
     with pytest.raises(ValueError):
         _s(rag_min_vector_score=bad)
+
+
+# --- compound questions -----------------------------------------------------
+
+_LONG = (
+    "Conduct enterprise knowledge research on the Acme Systems data platform procurement "
+    "decision: compare Northwind Streamline and Helios Fabric against our internal "
+    "architecture, security, data governance, infrastructure and cost requirements, "
+    "identify the conflicts between vendor claims and internal policy, and synthesize "
+    "a recommendation."
+)
+_RETENTION = (
+    "Regulated event data has a seven-year retention requirement. Deletion requests must be "
+    "honoured within thirty days. Residency commitments must be contractual."
+)
+_VENDOR = (
+    "Northwind Streamline and Helios Fabric are compared against the internal architecture "
+    "requirements of the platform."
+)
+
+
+def test_long_compound_question_is_supported_by_a_chunk_covering_one_clause():
+    p = AnswerabilityPolicy(min_vector_score=1.1, min_term_coverage=0.8, min_matched_terms=3)
+    assert p.supports_lexical(_LONG, _VENDOR)
+
+
+def test_long_compound_question_is_not_supported_by_an_unrelated_chunk():
+    p = AnswerabilityPolicy(min_vector_score=1.1, min_term_coverage=0.8, min_matched_terms=3)
+    assert not p.supports_lexical(_LONG, _RETENTION)
+    assert not p.supports_lexical(_LONG, "The cafeteria menu changes every Tuesday and Friday.")
+
+
+def test_generic_single_word_clause_does_not_support_a_chunk():
+    p = AnswerabilityPolicy(min_vector_score=1.1, min_term_coverage=0.8, min_matched_terms=3)
+    # "security" is one of the clauses of _LONG but is too short to stand alone.
+    assert not p.supports_lexical(_LONG, "Security is important. Security is everyone's job.")
+
+
+def test_short_question_behaviour_is_unchanged():
+    p = AnswerabilityPolicy(min_vector_score=1.1, min_term_coverage=0.8, min_matched_terms=3)
+    assert p.supports_lexical("What are the data retention and deletion requirements?", "Data retention and deletion requirements are seven years.")
+    assert not p.supports_lexical("What is the parental leave policy, vacation and sick pay?", _RETENTION)
