@@ -8,6 +8,19 @@ A user asks a question. AegisForge plans the work, retrieves only what that user
 
 > **Status: release candidate for a controlled pilot, not general production.** See [What is verified, and what is not](#what-is-verified-and-what-is-not).
 
+## Screenshots
+
+![Demo: knowledge base, asking a question, task graph, cited answer](docs/images/demo.gif)
+
+Captured from a real run on a clean stack with the synthetic demo corpus, using Gemini for embeddings and the answer step (free tier). The question was *"What are the data retention and deletion requirements for regulated event data?"*
+
+| | |
+|---|---|
+| ![Knowledge base with indexed demo documents](docs/images/knowledge.png) **Knowledge**: documents are chunked, embedded and tenant-scoped. | ![Execute page with a request typed in](docs/images/execute.png) **Execute**: submit a request to the planner. |
+| ![Task graph: RAG then synthesis, both completed](docs/images/task-graph.png) **Task graph**: planned waves, per-task status and timing. | ![Grounded answer with citations and workflow evaluation scores](docs/images/grounded-answer.png) **Answer**: cited text, evidence, and planning/collaboration/final-response scores. |
+
+Known limit seen while capturing these: a long compound question (the "flagship" vendor comparison) is *declined* with "not enough information", because its sub-queries do not pass the retrieval answerability gate. Short, specific questions work. Declining instead of guessing is intended, but the gate is tuned on short queries only.
+
 ## Architecture
 
 ```mermaid
