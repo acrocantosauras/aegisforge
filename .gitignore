@@ -60,3 +60,20 @@ invitation_outbox/
 
 # Alertmanager receiver secret (never commit)
 deploy/alerting/secrets/
+
+# --- Local scratch (never committed) ---
+/auth_probe_v*/
+/boot_stress_v*/
+/debug_import*/
+/prod_probe/
+/tmp_pilot/
+/test_output/
+/*.patch
+/check_listen.py
+/cl.py
+/fdinspect_worker.py
+/inspect_worker_fds.py
+/nettcp_parse.py
+/requirements-lockfile.txt
+/production-readiness-report-previous.md
+/.gitconfig.local

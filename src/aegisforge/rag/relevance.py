@@ -54,6 +54,20 @@ def content_terms(text: str) -> list[str]:
     return [_stem(t) for t in _TOKEN.findall(text.lower()) if t not in STOPWORDS and len(t) > 1]
 
 
+# A question with more distinct content terms than this is treated as compound: no
+# single chunk can be expected to cover every part, so each clause is judged alone.
+COMPOUND_QUERY_TERMS = 8
+# A clause shorter than this is too generic to count as evidence on its own
+# ("security" alone would match almost any chunk).
+MIN_CLAUSE_TERMS = 3
+_CLAUSE_SPLIT = re.compile(r"[;:,.?!]+")
+
+
+def query_clauses(query: str) -> list[str]:
+    """Clauses of a compound question that have enough content terms to stand alone."""
+    return [c for c in _CLAUSE_SPLIT.split(query) if len(set(content_terms(c))) >= MIN_CLAUSE_TERMS]
+
+
 def term_coverage(query: str, content: str) -> tuple[float, int, int]:
     """(fraction of distinct query terms present in content, number matched, number of query terms)."""
     q = set(content_terms(query))
@@ -81,6 +95,18 @@ class AnswerabilityPolicy:
         return self._covers(query, content)
 
     def _covers(self, query: str, content: str) -> bool:
+        if self._covers_text(query, content):
+            return True
+        # Compound questions: one chunk rarely covers every part, so it is enough
+        # that the chunk fully supports one self-contained clause.  Each clause
+        # must pass exactly the same coverage and matched-term tests.
+        if len(set(content_terms(query))) > COMPOUND_QUERY_TERMS:
+            clauses = query_clauses(query)
+            if len(clauses) > 1:
+                return any(self._covers_text(c, content) for c in clauses)
+        return False
+
+    def _covers_text(self, query: str, content: str) -> bool:
         coverage, matched, n_terms = term_coverage(query, content)
         # Short queries cannot be asked to match more terms than they have, so
         # they must match ALL of them.

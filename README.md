@@ -19,7 +19,7 @@ Captured from a real run on a clean stack with the synthetic demo corpus, using 
 | ![Knowledge base with indexed demo documents](docs/images/knowledge.png) **Knowledge**: documents are chunked, embedded and tenant-scoped. | ![Execute page with a request typed in](docs/images/execute.png) **Execute**: submit a request to the planner. |
 | ![Task graph: RAG then synthesis, both completed](docs/images/task-graph.png) **Task graph**: planned waves, per-task status and timing. | ![Grounded answer with citations and workflow evaluation scores](docs/images/grounded-answer.png) **Answer**: cited text, evidence, and planning/collaboration/final-response scores. |
 
-Known limit seen while capturing these: a long compound question (the "flagship" vendor comparison) is *declined* with "not enough information", because its sub-queries do not pass the retrieval answerability gate. Short, specific questions work. Declining instead of guessing is intended, but the gate is tuned on short queries only.
+Known limit: the retrieval answerability gate judges a question against one chunk at a time. Multi-clause questions (for example "explain A, explain B, and say who approves C") are handled by checking each clause on its own, and were verified against a real model. A question that is only a list of topics ("architecture, security, data governance and cost requirements") is still declined, so the flagship vendor-comparison demo question is declined too. Fixing that needs one retrieval per topic. Declining instead of guessing is intended; the gate was tuned and tested mostly on short questions.
 
 ## Architecture
 
