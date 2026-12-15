@@ -79,6 +79,7 @@ Statuses follow the project's vocabulary: VERIFIED, PARTIALLY VERIFIED, NOT TEST
 | CI | All 9 jobs pass: backend quality (lint, types, unit tests), frontend, four integration jobs against real PostgreSQL and Redis, fresh migration, two image-build jobs | |
 | Real-model answers | **28/28** correct, cited answers over 4 runs (4 answerable and 3 unanswerable questions, Gemini free tier) | One short synthetic document. Output varies between runs. |
 | Retrieval with real embeddings | Recall 0.98 (paraphrases 0.94); 32 of 32 unanswerable queries declined; no cross-tenant or deleted-document results | 76 synthetic queries; gate calibrated on a small set |
+| Retrieval on real documents | Recall@5 0.75 (95% CI 0.63 to 0.88) and 22 of 22 unanswerable questions declined, with the shipped gate; the gate is sensitive to its threshold | 7 licence texts, 62 author-written questions, Gemini embeddings only. See [real-document evaluation](docs/real-document-evaluation.md) |
 | Container image | 71 pinned packages, pip-audit clean, SBOM, 0 fixable or critical findings | 193 unfixed OS-package CVEs accepted until upstream fixes |
 | Tracing | One trace followed across API and worker: 100 spans, no sensitive values | In-memory Jaeger only |
 | Backup and restore | Restore of 100k vectors measured at 274 s (tuned) | No off-host copy, key management or point-in-time recovery |
@@ -170,7 +171,7 @@ docs/            ADRs, runbooks, and docs/production/ (readiness, gaps, deploy c
 ## Documentation
 
 - [Production readiness assessment](docs/production/readiness-assessment.md) and [gap register](docs/production/gap-register.md)
-- [AI evaluation report](docs/production/ai-evaluation-report.md) and [observability guide](docs/production/observability-guide.md)
+- [Retrieval evaluation on real documents](docs/real-document-evaluation.md), [AI evaluation report](docs/production/ai-evaluation-report.md) and [observability guide](docs/production/observability-guide.md)
 - [Deployment guide](docs/production/deployment-guide.md), [deployer checklist](docs/production/DEPLOYER_CHECKLIST.md), [backup and restore runbook](docs/production/backup-restore-runbook.md)
 - [Side-effect safety](docs/production/side-effect-safety.md) and [performance baseline](docs/production/performance-baseline.md)
 - Architecture decisions: [ADR 0001](docs/adr/0001-modular-monolith.md), [ADR 0002](docs/adr/0002-agent-tool-workflow-execution.md), [ADR 0003](docs/adr/0003-combined-phase3-rag-planner-mcp-async-approval.md)
